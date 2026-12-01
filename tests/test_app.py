@@ -1,0 +1,176 @@
+"""Calendar parsing, speaker labelling, the processing pipeline (Whisper/Ollama mocked) and the local API."""
+import asyncio
+import subprocess
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+import pytest
+from aiohttp.test_utils import TestClient, TestServer
+
+from munshi import calendar_sync, core
+from munshi.bot import BotResult
+from munshi.config import DB, Settings
+from munshi.manager import Manager
+from munshi.server import make_app
+
+NOW = datetime(2026, 12, 1, 9, 0, tzinfo=timezone.utc)
+ICS = """BEGIN:VCALENDAR
+VERSION:2.0
+BEGIN:VEVENT
+UID:one@x
+DTSTART:20261201T093000Z
+DTEND:20261201T100000Z
+SUMMARY:Design review
+X-GOOGLE-CONFERENCE:https://meet.google.com/abc-defg-hij
+END:VEVENT
+BEGIN:VEVENT
+UID:daily@x
+DTSTART:20261125T110000Z
+DTEND:20261125T111500Z
+RRULE:FREQ=DAILY
+SUMMARY:Standup
+DESCRIPTION:Join with Google Meet: https://meet.google.com/xyz-abcd-efg\\nthanks
+END:VEVENT
+BEGIN:VEVENT
+UID:nolink@x
+DTSTART:20261201T120000Z
+DTEND:20261201T130000Z
+SUMMARY:Lunch
+END:VEVENT
+BEGIN:VEVENT
+UID:allday@x
+DTSTART;VALUE=DATE:20261201
+SUMMARY:Holiday https://meet.google.com/aaa-bbbb-ccc
+END:VEVENT
+BEGIN:VEVENT
+UID:past@x
+DTSTART:20261201T070000Z
+DTEND:20261201T080000Z
+SUMMARY:Already over
+LOCATION:https://meet.google.com/old-meet-ing
+END:VEVENT
+END:VCALENDAR
+"""
+
+
+def test_calendar_finds_meet_links_and_recurrences():
+    evs = calendar_sync.upcoming(ICS, NOW)
+    assert [(e.title, e.url.rsplit("/", 1)[1]) for e in evs] == [
+        ("Design review", "abc-defg-hij"), ("Standup", "xyz-abcd-efg")]
+    assert evs[1].start == datetime(2026, 12, 1, 11, 0, tzinfo=timezone.utc)
+    assert len({e.key for e in calendar_sync.upcoming(ICS, NOW, hours=72)}) == 4  # each daily standup has its own key
+
+
+def test_speakers_are_assigned_and_not_merged_across_people():
+    segs = [core.Segment(0, 2, "hello there"), core.Segment(2.2, 4, "how are you"),
+            core.Segment(4.3, 6, "fine thanks"), core.Segment(30, 32, "anyone?")]
+    core.assign_speakers(segs, [{"t": 0.5, "name": "Asha"}, {"t": 3, "name": "Asha"}, {"t": 5, "name": "Vikram"}])
+    assert [s.speaker for s in segs] == ["Asha", "Asha", "Vikram", ""]
+    lines = core.merge_into_lines(segs)
+    assert [(l.speaker, l.text) for l in lines][:2] == [("Asha", "hello there how are you"), ("Vikram", "fine thanks")]
+
+
+@pytest.fixture
+def recording(tmp_path):
+    out = tmp_path / "recording.webm"
+    subprocess.run([core.FFMPEG, "-nostdin", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=300",
+                    "-t", "6", "-c:a", "libopus", str(out)], check=True)
+    return out
+
+
+def fake_transcribe(_wav):
+    return [core.Segment(0, 2, "um so the budget is due friday"), core.Segment(2.5, 5, "i will send the deck")], "en"
+
+
+def test_pipeline_with_and_without_ollama(recording, tmp_path):
+    cfg = core.Config()
+    speakers = [{"t": 1, "name": "Asha"}, {"t": 3, "name": "Vikram"}]
+
+    def llm(system, user):
+        if "transcript editor" in system:
+            return user.split("Transcript lines to clean:\n")[1].replace("um so the", "The").replace("i will", "I will")
+        return "## TL;DR\nBudget due Friday."
+
+    res = core.process_file(recording, "Demo", tmp_path / "a", cfg, fake_transcribe, llm, speakers=speakers)
+    t = res.transcript_md.read_text()
+    assert "**[00:00:00] Asha: **The budget is due friday" in t and "Vikram: **I will send the deck" in t
+    assert "Budget due Friday." in res.summary_md.read_text()
+
+    res = core.process_file(recording, "Demo", tmp_path / "b", cfg, fake_transcribe, None, speakers=speakers)
+    assert "um so the budget" in res.transcript_md.read_text()  # raw text kept
+    assert "Ollama wasn't running" in res.summary_md.read_text()
+
+
+@pytest.fixture
+async def client(tmp_path, recording, monkeypatch):
+    settings = Settings(tmp_path / "settings.json")
+    settings.update({"output_dir": str(tmp_path / "out")})
+    calls = []
+
+    async def fake_bot(url, s, out_dir, on_status, stop):
+        calls.append(url)
+        on_status("recording")
+        await asyncio.wait_for(stop.wait(), 5)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "recording.webm").write_bytes(recording.read_bytes())
+        return BotResult("recorded", recording=out_dir / "recording.webm")
+
+    monkeypatch.setattr(core, "make_whisper", lambda cfg: fake_transcribe)
+    monkeypatch.setattr(core, "ollama_ok", lambda cfg: (False, "Ollama isn't running"))
+    manager = Manager(settings, DB(tmp_path / "m.db"), bot=fake_bot)
+    app = make_app(manager, 8765)
+    c = TestClient(TestServer(app, port=8765))
+    await c.start_server()
+    c.calls, c.manager = calls, manager
+    yield c
+    await c.close()
+
+
+H = {"X-Munshi": "1"}
+
+
+async def test_api_full_flow(client):
+    r = await client.post("/api/join", json={"url": "not a link"}, headers=H)
+    assert r.status == 400 and "Google Meet link" in (await r.json())["error"]
+    r = await client.post("/api/join", json={"url": "meet.google.com/abc-defg-hij"}, headers=H)
+    mid = (await r.json())["id"]
+    await asyncio.sleep(0.2)
+    r = await client.post("/api/join", json={"url": "https://meet.google.com/abc-defg-hij"}, headers=H)
+    assert r.status == 400  # already in that meeting
+    assert (await (await client.delete(f"/api/meetings/{mid}", headers=H)).json())["error"]  # can't delete while live
+    await client.post(f"/api/meetings/{mid}/stop", headers=H)
+    for _ in range(100):
+        m = (await (await client.get("/api/state")).json())["meetings"][0]
+        if m["status"] == "done":
+            break
+        await asyncio.sleep(0.1)
+    assert m["status"] == "done" and set(m["files"]) == {"summary", "transcript", "srt", "recording"}, m
+    assert "budget" in await (await client.get(f"/files/{mid}/transcript")).text()
+    assert (await client.get(f"/files/{mid}/nope")).status == 404
+    folder = Path(m["dir"])
+    assert (await client.delete(f"/api/meetings/{mid}", headers=H)).status == 200
+    assert not folder.exists()
+
+
+async def test_api_blocks_other_sites(client):
+    assert (await client.post("/api/join", json={"url": "meet.google.com/abc-defg-hij"})).status == 403  # no header
+    assert (await client.get("/api/state", headers={"Host": "evil.example"})).status == 403  # DNS rebinding
+    assert client.calls == []
+
+
+async def test_calendar_auto_join_once(client, monkeypatch):
+    soon = datetime.now(timezone.utc) + timedelta(seconds=30)
+    ev = calendar_sync.Event("uid|1", "Standup", soon, soon + timedelta(minutes=15), "https://meet.google.com/xyz-abcd-efg")
+    monkeypatch.setattr(calendar_sync, "fetch", lambda url: "ics")
+    monkeypatch.setattr(calendar_sync, "upcoming", lambda text: [ev])
+    client.manager.s.update({"ical_url": "https://calendar.google.com/x.ics", "auto_join": True})
+    for t in client.manager.tasks:
+        t.cancel()
+    loop = asyncio.ensure_future(client.manager._calendar_loop())
+    await asyncio.sleep(0.3)
+    loop.cancel()
+    await client.manager.refresh_calendar()
+    assert client.calls == ["https://meet.google.com/xyz-abcd-efg"]
+    m = client.manager.db.all()[0]
+    assert m["source"] == "calendar" and m["title"] == "Standup"
+    client.manager.stop(m["id"])

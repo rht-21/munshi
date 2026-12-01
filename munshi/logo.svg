@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Munshi">
+  <rect width="64" height="64" rx="14" fill="#1f3a5f"/>
+  <path d="M32 12 L46 34 L32 52 L18 34 Z" fill="#f4c95d"/>
+  <path d="M32 26 L32 52" stroke="#1f3a5f" stroke-width="3" stroke-linecap="round"/>
+  <circle cx="32" cy="26" r="4" fill="#1f3a5f"/>
+</svg>
