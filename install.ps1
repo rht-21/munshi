@@ -20,7 +20,7 @@ Write-Host "1/4  Creating a private Python environment (.venv)..."
 .\.venv\Scripts\python -m pip install --quiet --upgrade pip
 .\.venv\Scripts\python -m pip install --quiet -e .
 
-Write-Host "2/4  Downloading the bot's browser (Chromium)..."
+Write-Host "2/4  Downloading a browser for the experimental meeting bot (Chromium)..."
 .\.venv\Scripts\python -m playwright install chromium
 
 Write-Host "3/4  Checking Ollama (the local AI that writes summaries)..."
@@ -40,5 +40,8 @@ if (Get-Command ollama -ErrorAction SilentlyContinue) {
 }
 
 Set-Content -Path run.bat -Value "@echo off`r`ncd /d %~dp0`r`n.venv\Scripts\python -m munshi %*"
-Write-Host "`nDone. Try:  .\run.bat join <meet link>"
+Write-Host "`nDone. Next:"
+Write-Host "  1. Load the browser extension: open chrome://extensions (or edge://extensions), turn on Developer mode,"
+Write-Host "     click Load unpacked, and choose: $PSScriptRoot\extension"
+Write-Host "  2. Start Munshi and leave it running:  .\run.bat listen"
 Write-Host "Or type 'munshi' after adding this folder's .venv\Scripts to your PATH: $PSScriptRoot\.venv\Scripts"

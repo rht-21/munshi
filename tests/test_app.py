@@ -200,3 +200,33 @@ async def test_cli_join_prints_status_and_summary(tmp_path, recording, monkeypat
         assert line in out, out
     assert await cli._join(s, "nonsense", "") == 1
     assert "doesn't look like a Google Meet link" in capsys.readouterr().out
+
+
+async def test_extension_recording_flow(client, recording):
+    data = recording.read_bytes()
+    r = await client.get("/api/ping", headers=H)
+    assert (await r.json())["app"] == "munshi"
+    assert (await client.post("/api/recordings", json={"title": "x"})).status == 403  # header required
+    mid = (await (await client.post("/api/recordings", json={"title": "Weekly sync", "url": "https://meet.google.com/abc-defg-hij"}, headers=H)).json())["id"]
+
+    async def send(offset, chunk):
+        r = await client.post(f"/api/recordings/{mid}/data", data=chunk, headers={**H, "X-Offset": str(offset)})
+        return r.status, (await r.json()).get("size")
+
+    half = len(data) // 2
+    assert await send(0, data[:half]) == (200, half)
+    assert await send(0, data[:half]) == (200, half)                 # retry of the same chunk: no duplicate
+    assert await send(half - 10, data[half - 10:half + 50]) == (200, half + 50)  # overlapping resend
+    assert await send(half + 500, data[half + 500:]) == (409, half + 50)          # gap: told where to resume
+    assert await send(half + 50, data[half + 50:]) == (200, len(data))
+    r = await client.post(f"/api/recordings/{mid}/finish", json={"size": len(data) + 1}, headers=H)
+    assert r.status == 400  # size mismatch is caught
+    assert (await client.post(f"/api/recordings/{mid}/finish", json={"size": len(data)}, headers=H)).status == 200
+    for _ in range(100):
+        m = (await (await client.get("/api/state")).json())["meetings"][0]
+        if m["status"] == "done":
+            break
+        await asyncio.sleep(0.1)
+    assert m["status"] == "done" and m["source"] == "extension" and m["title"] == "Weekly sync", m
+    assert (Path(m["dir"]) / "recording.webm").read_bytes() == data
+    assert (await send(0, b"late")) [0] == 400  # finished recordings don't accept more data

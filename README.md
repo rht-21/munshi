@@ -13,22 +13,17 @@
 
 A free, open-source notetaker bot for Google Meet that runs **entirely on your own computer**.
 
-Paste a Meet link (or connect your calendar). A bot joins the call as a guest, records it, and leaves when
-the meeting ends. Your computer then turns the recording into a transcript and meeting notes using local AI
+Click **Record** in your Google Meet tab. The Munshi Recorder browser extension streams the meeting to the
+Munshi app on your computer, which turns it into a transcript and meeting notes using local AI
 (Whisper + Ollama). No cloud service, no account, no subscription.
 
 ```
-$ munshi join meet.google.com/abc-defg-hij
-[10:00:02] Joining the meeting…
-[10:00:06] Waiting for someone to click Admit…
-[10:00:15] ● Recording. Press Ctrl+C to stop and leave.
-[10:42:51] Saving the recording…
-[10:42:55] Transcribing and summarising on this computer (this takes a few minutes)…
-[10:47:30] Done.
-──────────────────────────────────────
-# Weekly sync
-## TL;DR
-…
+$ munshi listen
+Munshi is listening on http://127.0.0.1:8765
+[10:00:15] Meet abc-defg-hij: ● Receiving a recording from the browser extension…
+[10:42:55] Meet abc-defg-hij: Transcribing and summarising on this computer (this takes a few minutes)…
+[10:47:30] Meet abc-defg-hij: Done.
+           Read the notes with:  munshi show 1
 ```
 
 > **Status: early release.** The bot is tested automatically against a stand-in Meet page, and real-world
@@ -66,31 +61,48 @@ git clone https://github.com/rht-21/munshi; cd munshi
 powershell -ExecutionPolicy Bypass -File install.ps1
 ```
 
-The installer sets up a private Python environment, downloads the bot's browser, and offers to install
-Ollama and its summary model (about 5 GB, one time). The Whisper model (about 500 MB) downloads the first
-time a meeting is processed.
+The installer sets up a private Python environment and offers to install Ollama and its summary model
+(about 5 GB, one time). The Whisper model (about 500 MB) downloads the first time a meeting is processed.
+
+**Then add the browser extension** (Chrome, Brave, Edge or Arc):
+
+1. Open `chrome://extensions` (Brave: `brave://extensions`) and turn on **Developer mode**.
+2. Click **Load unpacked** and choose the `extension` folder inside `munshi`.
+3. Pin **Munshi Recorder** to the toolbar.
+4. Open the extension once and click **Grant microphone access**, so your own voice is recorded too.
 
 ## Use
 
-Run these from the `munshi` folder. (`bash run.sh …` on macOS/Linux, `run.bat …` on Windows; the
-installer also prints a one-line shortcut so you can type just `munshi`.)
+1. Start Munshi and leave it running: `bash run.sh listen` (Windows: `run.bat listen`).
+2. In a Google Meet call, click the **Munshi Recorder** icon, then **Start recording** (or press
+   **Alt+Shift+R**). It records the Meet tab (everyone's video and voices) plus your microphone.
+3. Click **Stop & save** when you're done, or just close the Meet tab.
+4. A few minutes later the terminal says **Done**. Read the notes with `munshi show`.
+
+The recording streams to Munshi while the meeting runs, so stopping is instant. If Munshi isn't running,
+the extension says so before it starts; if Munshi stops mid-meeting, the extension keeps a copy that you
+can send later from **Local backups**.
 
 | Command | What it does |
 |---|---|
-| `munshi join <meet link>` | Sends the bot. The terminal shows its progress, and the notes print here when the meeting ends. |
-| `munshi watch` | Joins every meeting on your calendar that has a Meet link. Leave it running. |
+| `munshi listen` | Receives recordings from the browser extension. Leave it running. |
 | `munshi list` | Your recorded meetings, numbered. |
 | `munshi show 1` | Prints a meeting's summary. Add `--transcript` for the full transcript. |
-| `munshi config` | Shows settings. `munshi config bot_name "Rohit's notes"` changes one. |
+| `munshi config` | Shows settings. `munshi config whisper_model base` changes one. |
 | `munshi process <file>` | Makes notes from a recording you already have. |
 | `munshi dashboard` | The same things in a web page, if you prefer. |
 
-When the bot asks to join, someone in the meeting clicks **Admit**. It posts a short "I'm recording"
-message in the chat, records, and leaves when the meeting ends, when everyone else has left, or when you
-press **Ctrl+C**. A few minutes later the summary appears in your terminal.
+(`bash run.sh …` on macOS/Linux, `run.bat …` on Windows. The installer also prints a one-line shortcut so
+you can type just `munshi`.)
 
-The bot runs in its own browser window. Leave it open (it can sit behind other windows); minimising it
-can stop the video.
+### Experimental: a bot that joins by itself
+
+`munshi join <meet link>` sends a bot that joins as a guest and records without you clicking anything, and
+`munshi watch` does that for every meeting on your calendar. **Google often refuses automated guests**
+("You can't join this video call"), and organisations that block guests always will, so treat this as
+experimental. Munshi does not try to get around Google's checks. When it's refused, use the extension.
+The bot needs Chrome, Brave or Edge installed, or the browser downloaded by
+`.venv/bin/python -m playwright install chromium`.
 
 Each meeting gets its own folder in `~/Munshi Notes`:
 
@@ -101,7 +113,7 @@ Each meeting gets its own folder in `~/Munshi Notes`:
 | `… - Transcript (raw).srt` | Untouched Whisper output as subtitles |
 | `recording.webm` | The meeting's video and audio |
 
-### Join calendar meetings automatically
+### Join calendar meetings automatically (experimental bot)
 
 In Google Calendar, open **Settings → (your calendar) → Integrate calendar** and copy the
 **Secret address in iCal format**. Then:
@@ -135,27 +147,19 @@ Change them with `munshi config whisper_model base` and `munshi config ollama_mo
 
 ## Things to know
 
-* **Use a normal browser for the bot.** Munshi uses your installed Chrome, Brave or Edge (in that order),
-  in a separate profile, so it never touches your own tabs or logins. Meet is more likely to turn away
-  Playwright's bundled test browser. You can choose the browser in Settings.
-* **The host has to admit the bot.** It joins as a guest, like any outside participant.
-  Meetings whose organisation blocks guests can't be recorded.
-* **Keep your computer on and awake** during the meeting.
-* **The bot needs a visible browser window.** Google refuses hidden (headless) browsers, and Munshi
-  doesn't try to get around that. Leave the window open behind your other windows.
-* **The bot drives Meet's web page**, because Google offers no free API for this. When Google changes the
-  page, joining can break until the selectors are updated. They all live in one place: `SEL` at the top
-  of `munshi/bot.py`. Fixes are very welcome as pull requests.
-* **Speaker names come from Meet's live captions** and are best effort. If captions are unavailable, the
-  transcript has timestamps only.
-* **The bot's own microphone is a silent file and its camera is turned off**, so it never makes noise.
-* **Consent:** recording people without telling them is illegal in many places. The bot announces itself
-  in the chat by default; also tell people yourself and follow your organisation's rules.
+* **Speaker names** are only available with the experimental bot (from Meet's captions). Recordings from
+  the extension have timestamps but no names.
+* **Your computer does the work.** Keep it on until the notes are done.
+* **Consent:** recording people without telling them is illegal in many places. Tell people you're
+  recording, and follow your organisation's rules.
 
 ## Troubleshooting
 
 | Problem | What to do |
 |---|---|
+| Extension says "Munshi isn't running" | Run `bash run.sh listen` and leave the window open. |
+| Recording has only the other people's voices | Open the extension, click **Grant microphone access**, and record again. |
+| Extension says "Couldn't save to Munshi" | Start Munshi, then extension → **Local backups** → **Send to Munshi**. |
 | `Meet wouldn't let the bot in: "You can't join this video call"` | Open `debug.png` in that meeting's folder. Usually the meeting only allows its own organisation's accounts. Try a meeting created from a personal Gmail account. |
 | "Couldn't find Meet's join button" | Meet's page changed. Check for an update of this project, or adjust `SEL` in `munshi/bot.py`. |
 | Bot is "Not let in" after a while | Nobody clicked Admit within 10 minutes, or the host declined. |
@@ -188,13 +192,14 @@ The tests run the real bot in a real Chromium against `tests/fake_meet.html`, a 
 with real WebRTC audio, a lobby, captions and an end-of-call screen.
 
 ```
+extension/          the Munshi Recorder browser extension: records the Meet tab, streams to Munshi
 munshi/
   bot.py            joins Meet, records, detects the end   (SEL = everything tied to Meet's page)
   inject.js         runs inside the page: captures call audio and caption speaker names
   core.py           ffmpeg → Whisper → Ollama pipeline
   calendar_sync.py  reads the iCal feed
   manager.py        runs bots, the processing queue and calendar auto-join
-  cli.py            terminal commands (join, watch, list, show, config)
+  cli.py            terminal commands (listen, list, show, config, join, watch)
   server.py         optional local-only web dashboard
 ```
 

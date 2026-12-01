@@ -173,6 +173,45 @@ def cmd_config(args) -> int:
     return 0
 
 
+async def _print_changes(manager: Manager) -> None:
+    """Background task for `munshi listen`: print what happens to recordings."""
+    seen: dict[str, str] = {m["id"]: m["status"] for m in manager.db.all(50)}
+    while True:
+        for m in manager.db.all(20):
+            if seen.get(m["id"]) != m["status"]:
+                seen[m["id"]] = m["status"]
+                msg = LABEL.get(m["status"], m["status"])
+                if m["source"] == "extension" and m["status"] == "recording":
+                    msg = "● Receiving a recording from the browser extension…"
+                print(f"[{datetime.now():%H:%M:%S}] {m['title']}: {msg} {m['error'] or ''}".rstrip(), flush=True)
+                if m["status"] == "done":
+                    print(f"           Read the notes with:  munshi show {next(i for i, r in enumerate(manager.db.all(200), 1) if r['id'] == m['id'])}", flush=True)
+        await asyncio.sleep(1)
+
+
+def cmd_listen(args) -> int:
+    from aiohttp import web
+
+    from .server import make_app
+
+    manager = Manager(Settings(), DB())
+    app = make_app(manager, args.port)
+
+    async def start_printer(_):
+        app["printer"] = asyncio.ensure_future(_print_changes(manager))
+
+    async def stop_printer(_):
+        app["printer"].cancel()
+
+    app.on_startup.append(start_printer)
+    app.on_cleanup.append(stop_printer)
+    print(f"Munshi is listening on http://127.0.0.1:{args.port}")
+    print("Click Record in the Munshi Recorder extension during a Meet call. Notes appear here when it ends.")
+    print("Leave this running. Ctrl+C to quit.\n")
+    web.run_app(app, host="127.0.0.1", port=args.port, print=None, access_log=None)
+    return 0
+
+
 def cmd_join(args) -> int:
     return asyncio.run(_join(Settings(), args.link, args.title or ""))
 

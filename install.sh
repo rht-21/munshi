@@ -27,7 +27,7 @@ echo "1/4  Creating a private Python environment (.venv)…"
 .venv/bin/pip install --quiet --upgrade pip
 .venv/bin/pip install --quiet -e .
 
-echo "2/4  Downloading the bot's browser (Chromium)…"
+echo "2/4  Downloading a browser for the experimental meeting bot (Chromium)…"
 .venv/bin/python -m playwright install chromium
 
 echo "3/4  Checking Ollama (the local AI that writes summaries)…"
@@ -53,7 +53,10 @@ cd "$(dirname "$0")" && exec .venv/bin/python -m munshi "$@"
 RUN
 chmod +x run.sh
 echo
-echo "Done. Try:  bash run.sh join <meet link>"
+echo "Done. Next:"
+echo "  1. Load the browser extension: open brave://extensions (or chrome://extensions), turn on"
+echo "     Developer mode, click Load unpacked, and choose: $(pwd)/extension"
+echo "  2. Start Munshi and leave it running:  bash run.sh listen"
 echo
 echo "Shortcut: add this line to your ~/.zshrc (or ~/.bashrc) to type just 'munshi':"
 echo "  alias munshi=\"$(pwd)/.venv/bin/munshi\""

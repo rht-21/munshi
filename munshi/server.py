@@ -72,6 +72,27 @@ def make_app(manager: Manager, port: int) -> web.Application:
             },
         })
 
+    async def ping(_):
+        return web.json_response({"ok": True, "app": "munshi"})
+
+    async def rec_create(request):
+        body = await request.json()
+        return web.json_response({"id": manager.add_external(str(body.get("title", "")), str(body.get("url", "")))})
+
+    async def rec_data(request):
+        try:
+            offset = int(request.headers.get("X-Offset", "x"))
+        except ValueError:
+            raise ValueError("Missing X-Offset header.")
+        data = await request.read()
+        size = manager.append_external(request.match_info["id"], offset, data)
+        return web.json_response({"size": size}, status=200 if size >= offset else 409)
+
+    async def rec_finish(request):
+        body = await request.json()
+        manager.finish_external(request.match_info["id"], int(body.get("size", -1)))
+        return web.json_response({})
+
     async def join(request):
         body = await request.json()
         return web.json_response({"id": manager.join(str(body.get("url", "")), str(body.get("title", "")))})
@@ -115,12 +136,16 @@ def make_app(manager: Manager, port: int) -> web.Application:
             return web.Response(text=hits[0].read_text(encoding="utf-8"), content_type="text/plain", charset="utf-8")
         return web.FileResponse(hits[0])
 
-    app = web.Application(middlewares=[guard])
+    app = web.Application(middlewares=[guard], client_max_size=64 * 1024 * 1024)
     app.add_routes([
         web.get("/", index),
         web.get("/logo.svg", logo),
         web.get("/api/state", state),
         web.post("/api/join", join),
+        web.get("/api/ping", ping),
+        web.post("/api/recordings", rec_create),
+        web.post("/api/recordings/{id}/data", rec_data),
+        web.post("/api/recordings/{id}/finish", rec_finish),
         web.post("/api/meetings/{id}/stop", stop),
         web.post("/api/meetings/{id}/reprocess", reprocess),
         web.delete("/api/meetings/{id}", delete),

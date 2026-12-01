@@ -36,6 +36,8 @@ class Manager:
 
     async def start(self, calendar: bool = True) -> None:
         for m in self.db.all(1000):  # recover from a previous run that was closed mid-way
+            if m["source"] == "extension" and m["status"] == "recording":
+                continue  # the extension may still be streaming; it resumes when Munshi is back
             if m["status"] in ACTIVE:
                 if (Path(m["dir"]) / "recording.webm").exists():
                     self.db.set(m["id"], status="processing")
@@ -86,6 +88,47 @@ class Manager:
         else:
             self.db.set(mid, status="not_admitted" if res.outcome in ("not_admitted", "refused") else "failed",
                         error=res.error)
+
+    # ---------------------------------------------------------------- extension recordings
+
+    def add_external(self, title: str, url: str = "") -> str:
+        """A recording made by the browser extension, streamed in while the meeting runs."""
+        title = safe_name(title or "Recording")
+        folder = Path(self.s["output_dir"]).expanduser() / f"{datetime.now():%Y-%m-%d %H.%M} {title}"
+        folder.mkdir(parents=True, exist_ok=True)
+        mid = self.db.add(normalize_meet_url(url) or url[:200], title, "extension", None, str(folder))
+        self.db.set(mid, status="recording")
+        return mid
+
+    def append_external(self, mid: str, offset: int, data: bytes) -> int:
+        """Append bytes at `offset`. Safe to retry: bytes Munshi already has are skipped.
+        Returns the size Munshi now holds."""
+        m = self.db.get(mid)
+        if not m or m["source"] != "extension" or m["status"] != "recording":
+            raise ValueError("That recording isn't accepting data any more.")
+        path = Path(m["dir"]) / "recording.webm"
+        size = path.stat().st_size if path.exists() else 0
+        if offset > size:
+            return size  # a gap: the extension resends from `size`
+        skip = size - offset
+        if skip < len(data):
+            with path.open("ab") as f:
+                f.write(data[skip:])
+        return path.stat().st_size if path.exists() else 0
+
+    def finish_external(self, mid: str, size: int) -> None:
+        m = self.db.get(mid)
+        if not m or m["source"] != "extension":
+            raise ValueError("Unknown recording.")
+        path = Path(m["dir"]) / "recording.webm"
+        have = path.stat().st_size if path.exists() else 0
+        if have != size:
+            raise ValueError(f"Recording incomplete: Munshi has {have} bytes, expected {size}.")
+        if size < 1000:
+            self.db.set(mid, status="failed", error="Nothing was recorded.")
+            return
+        self.db.set(mid, status="processing", error="")
+        self.queue.put_nowait(mid)
 
     def stop(self, mid: str) -> None:
         if mid in self.stops:

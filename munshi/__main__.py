@@ -1,6 +1,7 @@
 """Munshi: a notetaker bot for Google Meet that runs on your own computer.
 
-  munshi join <meet link>         send the bot to a meeting; notes print here when it ends
+  munshi listen                   receive recordings from the Munshi Recorder browser extension
+  munshi join <meet link>         send a bot to a meeting (only works where Meet admits guests)
   munshi watch                    join meetings from your calendar automatically
   munshi list                     your recorded meetings
   munshi show [n] [--transcript]  print a meeting's summary (or transcript)
@@ -25,6 +26,8 @@ def main() -> None:
     j.add_argument("link")
     j.add_argument("--title", help="name for this meeting's notes")
     sub.add_parser("watch", help="auto-join calendar meetings")
+    li = sub.add_parser("listen", help="receive recordings from the browser extension")
+    li.add_argument("--port", type=int, default=int(os.environ.get("MUNSHI_PORT", "8765")))
     sub.add_parser("list", help="list meetings")
     sh = sub.add_parser("show", help="print a meeting's notes")
     sh.add_argument("which", nargs="?", help="number from `munshi list`, or 'latest' (default)")
@@ -48,7 +51,7 @@ def main() -> None:
 
     from . import cli
 
-    commands = {"join": cli.cmd_join, "watch": cli.cmd_watch, "list": cli.cmd_list,
+    commands = {"listen": cli.cmd_listen, "join": cli.cmd_join, "watch": cli.cmd_watch, "list": cli.cmd_list,
                 "show": cli.cmd_show, "config": cli.cmd_config}
     if args.cmd in commands:
         sys.exit(commands[args.cmd](args))
