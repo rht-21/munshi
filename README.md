@@ -15,7 +15,8 @@ A free, open-source notetaker bot for Google Meet that runs **entirely on your o
 
 Click **Record** in your Google Meet tab. The Munshi Recorder browser extension streams the meeting to the
 Munshi app on your computer, which turns it into a transcript and meeting notes using local AI
-(Whisper + Ollama). No cloud service, no account, no subscription.
+(Whisper + Ollama). No cloud service, no account, no subscription. If you prefer, a cloud model such as
+Groq or Gemini can write the notes instead.
 
 ```
 $ munshi listen
@@ -32,7 +33,8 @@ Munshi is listening on http://127.0.0.1:8765
 
 ## Why Munshi
 
-* **Private.** Recordings, transcripts and summaries never leave your computer.
+* **Private.** Recordings, transcripts and summaries stay on your computer, unless you choose a cloud model
+  for the notes.
 * **Free.** No subscription, no per-minute fee, no account.
 * **Yours.** Plain Markdown and video files in a folder you choose.
 * **Open.** MIT licensed; read the code, change it, share it.
@@ -132,6 +134,50 @@ The bot joins every event that has a Meet link, one minute before it starts, for
 Install [Google Drive for desktop](https://www.google.com/drive/download/) and save meetings inside it,
 for example `munshi config output_dir "~/Google Drive/My Drive/Munshi Notes"`. Drive syncs the files; the app needs no
 Google sign-in.
+
+### Use a cloud model for the notes (optional)
+
+By default everything stays on your computer. If your computer is too slow for a local LLM, or you want
+better summaries, Munshi can send the **transcript text** to a cloud model for the clean-up and summary.
+Audio and video never leave your computer, and Whisper still runs locally.
+
+```bash
+munshi config llm_provider groq            # or: gemini
+munshi config cloud_api_key <your key>     # or set GROQ_API_KEY / GEMINI_API_KEY in your shell
+munshi reprocess                           # redo the latest meeting with the new model
+```
+
+| Provider | Get a key | Default model |
+|---|---|---|
+| `groq` | <https://console.groq.com/keys> | `llama-3.3-70b-versatile` |
+| `gemini` | <https://aistudio.google.com/apikey> | `gemini-flash-latest` |
+| `custom` | any OpenAI-compatible API: also set `cloud_base_url` and `cloud_model` | none |
+
+Both Groq and Gemini offer a free tier with rate limits at the time of writing; Munshi waits and retries
+when a limit is hit. Model names change often: if Munshi says a model doesn't exist, it lists the ones
+your key can use, and `munshi config cloud_model <name>` picks one. Switch back any time with
+`munshi config llm_provider ollama`.
+
+**Before you turn this on:** your meeting transcripts will be processed by that company under its terms
+(free tiers may use submitted text to improve their products). Don't use it for meetings you've promised
+to keep private, and check your organisation's rules. The key is stored in `~/.munshi/settings.json`,
+readable only by you, and is never shown by `munshi config` or the dashboard.
+
+### Use oMLX instead of Ollama (Apple Silicon)
+
+[oMLX](https://github.com/jundot/omlx) runs MLX models on your Mac and is fully local, like Ollama.
+
+```bash
+munshi config llm_provider omlx
+munshi config cloud_model <a model loaded in oMLX>   # Munshi lists them if you leave this out
+# only if needed:
+munshi config cloud_base_url http://localhost:<port>/v1   # default is http://localhost:8000/v1
+munshi config cloud_api_key <key>                         # only if you started oMLX with --api-key
+```
+
+(The settings are named `cloud_…` for historical reasons; with oMLX nothing leaves your computer.)
+Any other local OpenAI-compatible server (LM Studio, llama.cpp, vLLM) works the same way with
+`llm_provider custom` and its `cloud_base_url`.
 
 ### Smaller or better models
 

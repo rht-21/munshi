@@ -11,6 +11,8 @@ from pathlib import Path
 from .config import DB, DEFAULTS, Settings
 from .manager import ACTIVE, Manager
 
+SECRET = ("ical_url", "cloud_api_key")
+
 LABEL = {"joining": "Joining the meeting…", "lobby": "Waiting for someone to click Admit…",
          "recording": "● Recording. Press Ctrl+C to stop and leave.", "saving": "Saving the recording…",
          "processing": "Transcribing and summarising on this computer (this takes a few minutes)…",
@@ -152,24 +154,57 @@ def cmd_show(args) -> int:
     return 0
 
 
+def cmd_reprocess(args) -> int:
+    db = DB()
+    m = _pick(db, args.which)
+    if not m:
+        print("No such meeting. See:  munshi list")
+        return 1
+    if not (Path(m["dir"]) / "recording.webm").exists():
+        print(f"There's no recording for “{m['title']}”, so there's nothing to process.")
+        return 1
+    if m["status"] in ACTIVE:
+        print("That meeting is still being recorded.")
+        return 1
+    print(f"Processing “{m['title']}” (this takes a few minutes)…")
+    manager = Manager(Settings(), db)
+    db.set(m["id"], status="processing", error="")
+    try:
+        manager._process(m["id"])
+    except Exception as e:  # noqa: BLE001
+        db.set(m["id"], status="failed", error=f"Processing failed: {str(e)[:250]}")
+        print(f"Failed: {e}")
+        return 1
+    db.set(m["id"], status="done", error="")
+    return cmd_show(type("A", (), {"which": m["id"], "transcript": False})())
+
+
 def cmd_config(args) -> int:
     s = Settings()
     if args.key is None:
         for k, v in s.data.items():
-            print(f"{k:<20} {json.dumps('(set)' if k == 'ical_url' and v else v, ensure_ascii=False)}")
+            print(f"{k:<20} {json.dumps('(set)' if k in SECRET and v else v, ensure_ascii=False)}")
         print('\nChange one with:  munshi config <name> <value>   e.g.  munshi config bot_name "Rohit\'s notes"')
         return 0
     if args.key not in DEFAULTS:
         print(f"Unknown setting '{args.key}'. Run  munshi config  to see them all.")
         return 1
     if args.value is None:
-        print(s[args.key])
+        print("(set)" if args.key in SECRET and s[args.key] else s[args.key])
         return 0
     value = args.value
     if isinstance(DEFAULTS[args.key], bool):
         value = value.strip().lower() in ("1", "true", "yes", "on")
     s.update({args.key: value})
-    print(f"{args.key} = {json.dumps(s[args.key], ensure_ascii=False)}")
+    print(f"{args.key} = {json.dumps('(set)' if args.key in SECRET and s[args.key] else s[args.key], ensure_ascii=False)}")
+    if args.key in ("llm_provider", "cloud_api_key", "cloud_model", "cloud_base_url", "ollama_model"):
+        from . import core
+
+        cfg = core.Config.from_settings(s.data)
+        ok, why = core.llm_ok(cfg)
+        print(f"Notes will be written by {core.llm_name(cfg)}." if ok else f"Not ready yet: {why}")
+        if ok and not core.is_local(cfg):
+            print("Note: your meeting transcripts (text, not audio or video) will be sent to that service.")
     return 0
 
 

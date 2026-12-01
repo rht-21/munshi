@@ -28,6 +28,10 @@ DEFAULTS = {
     # local AI
     "whisper_model": "small",
     "whisper_language": "",
+    "llm_provider": "ollama",   # on this computer: ollama | omlx.  cloud: groq | gemini.  either: custom
+    "cloud_model": "",          # empty = the provider's default
+    "cloud_api_key": "",
+    "cloud_base_url": "",       # only for llm_provider = custom (any OpenAI-compatible API)
     "ollama_url": "http://localhost:11434",
     "ollama_model": "llama3.1:8b",
     "ollama_num_ctx": 8192,
@@ -58,6 +62,17 @@ class Settings:
                 continue
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(json.dumps(self.data, indent=2), encoding="utf-8")
+        try:
+            self.path.chmod(0o600)  # may hold an API key and the calendar's secret address
+        except OSError:
+            pass
+
+    def public(self) -> dict:
+        """Settings safe to display: secrets are hidden."""
+        d = dict(self.data)
+        d["cloud_api_key"] = ""
+        d["cloud_key_set"] = bool(self.data["cloud_api_key"])
+        return d
 
     def __getitem__(self, k):
         return self.data[k]

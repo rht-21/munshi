@@ -98,7 +98,7 @@ def test_pipeline_with_and_without_ollama(recording, tmp_path):
 
     res = core.process_file(recording, "Demo", tmp_path / "b", cfg, fake_transcribe, None, speakers=speakers)
     assert "um so the budget" in res.transcript_md.read_text()  # raw text kept
-    assert "Ollama wasn't running" in res.summary_md.read_text()
+    assert "language model wasn't available" in res.summary_md.read_text()
 
 
 @pytest.fixture
@@ -230,3 +230,110 @@ async def test_extension_recording_flow(client, recording):
     assert m["status"] == "done" and m["source"] == "extension" and m["title"] == "Weekly sync", m
     assert (Path(m["dir"]) / "recording.webm").read_bytes() == data
     assert (await send(0, b"late")) [0] == 400  # finished recordings don't accept more data
+
+
+def test_cli_reprocess(tmp_path, recording, monkeypatch, capsys):
+    from munshi import cli
+
+    monkeypatch.setattr(core, "make_whisper", lambda cfg: fake_transcribe)
+    monkeypatch.setattr(core, "ollama_ok", lambda cfg: (False, "Ollama isn't running"))
+    db = DB(tmp_path / "r.db")
+    monkeypatch.setattr(cli, "DB", lambda: db)
+    monkeypatch.setattr(cli, "Settings", lambda: Settings(tmp_path / "s.json"))
+    folder = tmp_path / "meeting"
+    folder.mkdir()
+    (folder / "recording.webm").write_bytes(recording.read_bytes())
+    mid = db.add("https://meet.google.com/abc-defg-hij", "Failed one", "extension", None, str(folder))
+    db.set(mid, status="failed", error="Processing failed: old error")
+    args = type("A", (), {"which": "1"})()
+    assert cli.cmd_reprocess(args) == 0
+    out = capsys.readouterr().out
+    assert "Processing “Failed one”" in out and "# Failed one" in out
+    assert db.get(mid)["status"] == "done" and db.get(mid)["error"] == ""
+
+
+def test_load_wav(tmp_path, recording):
+    wav = tmp_path / "a.wav"
+    core.extract_audio(recording, wav)
+    arr = core.load_wav(wav)
+    assert str(arr.dtype) == "float32" and 90_000 < len(arr) < 100_000 and 0 < abs(arr).max() <= 1
+
+
+async def test_cloud_provider(tmp_path, recording, monkeypatch):
+    """Groq/Gemini-style API: key checks, model check, rate-limit retry, and a full run."""
+    from aiohttp import web
+
+    seen = {"chat": 0, "auth": set()}
+
+    async def models(request):
+        seen["auth"].add(request.headers.get("Authorization"))
+        if request.headers.get("Authorization") != "Bearer good-key":
+            return web.json_response({"error": {"message": "bad key"}}, status=401)
+        return web.json_response({"data": [{"id": "models/fast-1"}, {"id": "big-2"}]})
+
+    async def chat(request):
+        seen["chat"] += 1
+        body = await request.json()
+        assert body["model"] == "fast-1" and request.headers["Authorization"] == "Bearer good-key"
+        if seen["chat"] == 1:
+            return web.json_response({"error": {"message": "slow down"}}, status=429, headers={"Retry-After": "0"})
+        system = body["messages"][0]["content"]
+        text = body["messages"][1]["content"].split("Transcript lines to clean:\n")[-1] if "transcript editor" in system else "## TL;DR\nCloud summary."
+        return web.json_response({"choices": [{"message": {"content": text}}]})
+
+    app = web.Application()
+    app.add_routes([web.get("/v1/models", models), web.post("/v1/chat/completions", chat)])
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+    await site.start()
+    base = f"http://127.0.0.1:{site._server.sockets[0].getsockname()[1]}/v1"
+    # a local server (oMLX-style): no key needed, model must be chosen, labelled as local
+    local = core.Config(llm_provider="omlx", cloud_base_url=base)
+    monkeypatch.delenv("OMLX_API_KEY", raising=False)
+    assert core.is_local(local) and not core.is_local(core.Config(llm_provider="groq"))
+    ok, why = await asyncio.get_running_loop().run_in_executor(None, core.llm_ok, local)
+    assert not ok and "wants an API key" in why  # this fake server requires one; oMLX's is optional
+    down = core.Config(llm_provider="omlx", cloud_base_url="http://127.0.0.1:9/v1")
+    assert "Is it running?" in core.llm_ok(down)[1]
+    keyed = core.Config(llm_provider="omlx", cloud_base_url=base, cloud_api_key="good-key")
+    ok, why = await asyncio.get_running_loop().run_in_executor(None, core.llm_ok, keyed)
+    assert not ok and "choose a model" in why and "fast-1" in why
+    assert "oMLX `fast-1` (on this computer)" == core.llm_name(core.Config(llm_provider="omlx", cloud_model="fast-1"))
+    monkeypatch.setitem(core.PROVIDERS["groq"], "base", base)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    loop = asyncio.get_running_loop()
+    check = lambda **kw: loop.run_in_executor(None, core.llm_ok, core.Config(llm_provider="groq", **kw))  # noqa: E731
+    try:
+        ok, why = await check()
+        assert not ok and "no API key" in why and "console.groq.com" in why
+        ok, why = await check(cloud_api_key="wrong")
+        assert not ok and "rejected the API key" in why
+        ok, why = await check(cloud_api_key="good-key")
+        assert not ok and "no model 'llama-3.3-70b-versatile'" in why and "fast-1" in why
+        cfg = core.Config(llm_provider="groq", cloud_api_key="good-key", cloud_model="fast-1")
+        assert await loop.run_in_executor(None, core.llm_ok, cfg) == (True, "ok")
+        monkeypatch.setenv("GROQ_API_KEY", "good-key")  # key from the environment works too
+        assert (await check(cloud_model="fast-1"))[0]
+        res = await loop.run_in_executor(None, lambda: core.process_file(
+            recording, "Cloud", tmp_path / "c", cfg, fake_transcribe, core.make_llm(cfg)))
+        summary = res.summary_md.read_text()
+        assert "Cloud summary." in summary and "Groq `fast-1`" in summary
+        assert seen["chat"] >= 3  # one 429, then clean-up and summary
+        assert "good-key" not in summary
+    finally:
+        await runner.cleanup()
+
+
+def test_api_key_is_never_shown(tmp_path, capsys, monkeypatch):
+    from munshi import cli
+
+    s = Settings(tmp_path / "s.json")
+    s.update({"cloud_api_key": "gsk_secret123", "ical_url": "https://calendar.google.com/secret.ics"})
+    assert s.public()["cloud_api_key"] == "" and s.public()["cloud_key_set"] is True
+    assert oct((tmp_path / "s.json").stat().st_mode)[-3:] == "600"
+    monkeypatch.setattr(cli, "Settings", lambda: Settings(tmp_path / "s.json"))
+    cli.cmd_config(type("A", (), {"key": None, "value": None})())
+    cli.cmd_config(type("A", (), {"key": "cloud_api_key", "value": None})())
+    out = capsys.readouterr().out
+    assert "gsk_secret123" not in out and "secret.ics" not in out and "(set)" in out

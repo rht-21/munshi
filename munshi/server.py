@@ -44,7 +44,7 @@ def make_app(manager: Manager, port: int) -> web.Application:
     async def ollama_status():
         if time.time() - cache["at"] > 15:  # don't poll Ollama on every dashboard refresh
             cfg = core.Config.from_settings(manager.s.data)
-            cache["value"] = await asyncio.get_running_loop().run_in_executor(None, core.ollama_ok, cfg)
+            cache["value"] = await asyncio.get_running_loop().run_in_executor(None, core.llm_ok, cfg)
             cache["at"] = time.time()
         return cache["value"]
 
@@ -62,7 +62,7 @@ def make_app(manager: Manager, port: int) -> web.Application:
     async def state(_):
         ok, why = await ollama_status()
         return web.json_response({
-            "settings": manager.s.data,
+            "settings": manager.s.public(),
             "browser": manager.s["chrome_path"] or find_browser() or "bundled Chromium",
             "meetings": [meeting_view(m) for m in manager.db.all()],
             "ollama": {"ok": ok, "detail": why},
@@ -120,9 +120,12 @@ def make_app(manager: Manager, port: int) -> web.Application:
 
     async def save_settings(request):
         body = await request.json()
+        if not str(body.get("cloud_api_key", "")).strip():
+            body.pop("cloud_api_key", None)  # empty box = keep the saved key
         manager.s.update({k: v for k, v in body.items() if k in DEFAULTS})
+        cache["at"] = 0.0
         await manager.refresh_calendar(force=True)
-        return web.json_response({"settings": manager.s.data})
+        return web.json_response({"settings": manager.s.public()})
 
     async def file(request):
         m = manager.db.get(request.match_info["id"])

@@ -162,9 +162,11 @@ class Manager:
         cfg = core.Config.from_settings(self.s.data)
         if self._whisper[0] != (cfg.whisper_model, cfg.whisper_language):
             self._whisper = ((cfg.whisper_model, cfg.whisper_language), core.make_whisper(cfg))
-        ok, why = core.ollama_ok(cfg)
+        ok, why = core.llm_ok(cfg)
         if not ok:
             log.warning("Skipping clean-up and summary: %s", why)
+        elif not core.is_local(cfg):
+            log.info("Sending the transcript text to %s for clean-up and summary.", cfg.llm_provider)
         speakers = []
         sp = folder / "speakers.json"
         if sp.exists():
@@ -172,7 +174,7 @@ class Manager:
         meta = {"mr_meeting": m["url"].rsplit("/", 1)[-1],
                 "mr_started": datetime.fromtimestamp(m["created"]).astimezone().isoformat(timespec="minutes")}
         core.process_file(folder / "recording.webm", m["title"], folder, cfg, self._whisper[1],
-                          core.make_ollama(cfg) if ok else None, meta=meta, speakers=speakers)
+                          core.make_llm(cfg) if ok else None, meta=meta, speakers=speakers)
 
     # ---------------------------------------------------------------- calendar
 

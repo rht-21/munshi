@@ -73,7 +73,11 @@
         <label class="field"><span>Whisper model (speech to text)</span>
           <select name="whisper_model"><option>tiny</option><option>base</option><option>small</option><option>medium</option><option>large-v3-turbo</option><option>large-v3</option></select></label>
         <label class="field"><span>Spoken language (empty = detect)</span><input type="text" name="whisper_language" placeholder="en, hi, …" /></label>
-        <label class="field"><span>Ollama model (clean-up and summary)</span><input type="text" name="ollama_model" /></label>
+        <label class="field"><span>Who writes the clean-up and summary<br><span class="muted small">Cloud options send your transcript text (not audio or video) to that service.</span></span>
+          <select name="llm_provider"><option value="ollama">Ollama (on this computer)</option><option value="omlx">oMLX (on this computer)</option><option value="groq">Groq (cloud)</option><option value="gemini">Gemini (cloud)</option><option value="custom">Custom OpenAI-compatible (cloud)</option></select></label>
+        <label class="field"><span>Ollama model</span><input type="text" name="ollama_model" /></label>
+        <label class="field"><span>Cloud API key<br><span class="muted small" id="keyState"></span></span><input type="password" name="cloud_api_key" autocomplete="off" placeholder="leave empty to keep the saved key" /></label>
+        <label class="field"><span>Cloud model (empty = default)</span><input type="text" name="cloud_model" /></label>
         <label class="field"><span>Clean up the transcript with the LLM</span><input type="checkbox" name="clean_transcript" /></label>
         <label class="field"><span>Summary language</span><input type="text" name="summary_language" /></label>
         <label class="field"><span>Names and terms to spell correctly</span><input type="text" name="glossary" placeholder="Ravi, Acme Corp, …" /></label>
@@ -141,6 +145,7 @@ async function refresh() {
   let st;
   try { st = await api('/api/state'); } catch (e) { flash('The app is not running. Start it again and reload this page.', true); return; }
   $('botName').textContent = st.settings.bot_name;
+  $('keyState').textContent = st.settings.cloud_key_set ? 'A key is saved.' : 'No key saved.';
   $('browserName').textContent = st.browser.split(/[\\/]/).pop();
   renderMeetings(st.meetings);
   const cal = st.calendar;

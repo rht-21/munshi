@@ -5,6 +5,7 @@
   munshi watch                    join meetings from your calendar automatically
   munshi list                     your recorded meetings
   munshi show [n] [--transcript]  print a meeting's summary (or transcript)
+  munshi reprocess [n]            redo a meeting's notes (e.g. after installing Ollama)
   munshi config [name [value]]    see or change settings
   munshi process <file>           make notes from a recording you already have
   munshi dashboard                use the web dashboard instead
@@ -29,6 +30,8 @@ def main() -> None:
     li = sub.add_parser("listen", help="receive recordings from the browser extension")
     li.add_argument("--port", type=int, default=int(os.environ.get("MUNSHI_PORT", "8765")))
     sub.add_parser("list", help="list meetings")
+    rp = sub.add_parser("reprocess", help="redo a meeting's transcript and notes")
+    rp.add_argument("which", nargs="?", help="number from `munshi list`, or 'latest' (default)")
     sh = sub.add_parser("show", help="print a meeting's notes")
     sh.add_argument("which", nargs="?", help="number from `munshi list`, or 'latest' (default)")
     sh.add_argument("--transcript", action="store_true")
@@ -46,12 +49,18 @@ def main() -> None:
         ap.print_help()
         return
     logging.basicConfig(level=logging.INFO, format="  %(message)s")
-    for noisy in ("aiohttp.access", "faster_whisper"):
-        logging.getLogger(noisy).setLevel(logging.WARNING)
+    for noisy in ("aiohttp.access", "faster_whisper", "httpx", "httpcore", "huggingface_hub", "filelock"):
+        logging.getLogger(noisy).setLevel(logging.ERROR)
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("HF_HUB_VERBOSITY", "error")
+    os.environ.setdefault("CT2_VERBOSE", "-1")
+    import warnings
+
+    warnings.filterwarnings("ignore", message=".*unauthenticated requests.*")
 
     from . import cli
 
-    commands = {"listen": cli.cmd_listen, "join": cli.cmd_join, "watch": cli.cmd_watch, "list": cli.cmd_list,
+    commands = {"reprocess": cli.cmd_reprocess, "listen": cli.cmd_listen, "join": cli.cmd_join, "watch": cli.cmd_watch, "list": cli.cmd_list,
                 "show": cli.cmd_show, "config": cli.cmd_config}
     if args.cmd in commands:
         sys.exit(commands[args.cmd](args))
@@ -62,12 +71,12 @@ def main() -> None:
     settings = Settings()
     if args.cmd == "process":
         cfg = core.Config.from_settings(settings.data)
-        ok, why = core.ollama_ok(cfg)
+        ok, why = core.llm_ok(cfg)
         if not ok:
             print(f"Note: {why}. You'll get a transcript but no clean-up or summary.")
         title = args.file.stem
         out = Path(settings["output_dir"]).expanduser() / title
-        res = core.process_file(args.file, title, out, cfg, core.make_whisper(cfg), core.make_ollama(cfg) if ok else None)
+        res = core.process_file(args.file, title, out, cfg, core.make_whisper(cfg), core.make_llm(cfg) if ok else None)
         print(f"\nSummary:    {res.summary_md}\nTranscript: {res.transcript_md}")
         return
 

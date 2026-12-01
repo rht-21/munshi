@@ -15,6 +15,7 @@ dependencies = [
   "aiohttp>=3.9",
   "requests>=2.31",
   "faster-whisper>=1.1",
+  "numpy",
   "imageio-ffmpeg>=0.5",
   "icalendar>=5.0",
   "recurring-ical-events>=2.2",

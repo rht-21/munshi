@@ -45,6 +45,11 @@ class Config:
     glossary: str = ""
     summary_language: str = "the same language as the transcript"
     fix_video: bool = False
+    # Where clean-up and summaries are written: "ollama" (on this computer), "groq", "gemini" or "custom".
+    llm_provider: str = "ollama"
+    cloud_model: str = ""
+    cloud_api_key: str = ""
+    cloud_base_url: str = ""
 
     @classmethod
     def from_settings(cls, s: dict) -> "Config":
@@ -52,7 +57,130 @@ class Config:
         kw = {k: v for k, v in s.items() if k in names}
         kw["whisper_language"] = kw.get("whisper_language") or None
         kw["ollama_url"] = kw.get("ollama_url", cls.ollama_url).rstrip("/")
+        kw["llm_provider"] = (kw.get("llm_provider") or "ollama").strip().lower()
         return cls(**kw)
+
+
+# Cloud providers that speak the OpenAI chat-completions format. Model names change often,
+# so they are only defaults; `munshi config cloud_model <name>` overrides them.
+PROVIDERS = {
+    "groq": {"base": "https://api.groq.com/openai/v1", "model": "llama-3.3-70b-versatile",
+             "env": "GROQ_API_KEY", "keys": "https://console.groq.com/keys"},
+    "gemini": {"base": "https://generativelanguage.googleapis.com/v1beta/openai", "model": "gemini-flash-latest",
+               "env": "GEMINI_API_KEY", "keys": "https://aistudio.google.com/apikey"},
+    # oMLX: an MLX model server for Apple Silicon Macs. Runs on this computer; the API key is optional.
+    "omlx": {"base": "http://localhost:8000/v1", "model": "", "env": "OMLX_API_KEY", "keys": ""},
+    "custom": {"base": "", "model": "", "env": "MUNSHI_API_KEY", "keys": ""},
+}
+KEY_REQUIRED = ("groq", "gemini")
+
+
+def is_local(cfg: Config) -> bool:
+    """True when the notes are written by a model on this computer."""
+    if cfg.llm_provider == "ollama":
+        return True
+    if cfg.llm_provider not in PROVIDERS:
+        return False
+    from urllib.parse import urlparse
+
+    return (urlparse(_cloud(cfg)[0]).hostname or "") in ("localhost", "127.0.0.1", "::1")
+
+
+def _headers(key: str) -> dict:
+    return {"Authorization": f"Bearer {key}"} if key else {}
+
+
+def _cloud(cfg: Config) -> tuple[str, str, str]:
+    """(base url, model, api key) for the chosen cloud provider."""
+    import os
+
+    p = PROVIDERS[cfg.llm_provider]
+    base = (cfg.cloud_base_url.strip() or p["base"]).rstrip("/")
+    key = cfg.cloud_api_key.strip() or os.environ.get(p["env"], "")
+    return base, cfg.cloud_model.strip() or p["model"], key
+
+
+def llm_name(cfg: Config) -> str:
+    if cfg.llm_provider == "ollama":
+        return f"Ollama `{cfg.ollama_model}` (on this computer)"
+    label = "oMLX" if cfg.llm_provider == "omlx" else cfg.llm_provider.capitalize()
+    return f"{label} `{_cloud(cfg)[1]}` ({'on this computer' if is_local(cfg) else 'cloud'})"
+
+
+def llm_ok(cfg: Config) -> tuple[bool, str]:
+    """Can we write summaries right now? Returns (ok, reason)."""
+    if cfg.llm_provider == "ollama":
+        return ollama_ok(cfg)
+    if cfg.llm_provider not in PROVIDERS:
+        return False, f"unknown llm_provider '{cfg.llm_provider}' (use ollama, groq, gemini or custom)"
+    base, model, key = _cloud(cfg)
+    p = PROVIDERS[cfg.llm_provider]
+    if not base:
+        return False, "set cloud_base_url for the custom provider"
+    if not key and cfg.llm_provider in KEY_REQUIRED:
+        where = f" Get a free one at {p['keys']}." if p["keys"] else ""
+        return False, f"no API key for {cfg.llm_provider}.{where} Then run: munshi config cloud_api_key <key>"
+    try:
+        r = requests.get(f"{base}/models", headers=_headers(key), timeout=10)
+    except Exception:  # noqa: BLE001
+        if is_local(cfg):
+            return False, f"can't reach {cfg.llm_provider} at {base}. Is it running? (Different port? munshi config cloud_base_url http://localhost:<port>/v1)"
+        return False, f"can't reach {cfg.llm_provider} (no internet?)"
+    if r.status_code in (400, 401, 403):
+        if not key:
+            return False, f"{cfg.llm_provider} wants an API key. Run: munshi config cloud_api_key <key>"
+        return False, f"{cfg.llm_provider} rejected the API key"
+    if r.ok:
+        try:
+            ids = {str(m.get("id", "")).removeprefix("models/") for m in r.json().get("data", [])}
+        except ValueError:
+            ids = set()
+        some = ", ".join(sorted(ids)[:8])
+        if not model:
+            return False, f"choose a model with: munshi config cloud_model <name>  (available: {some or 'none loaded yet'})"
+        if ids and model not in ids:
+            return False, f"{cfg.llm_provider} has no model '{model}'. Set one with: munshi config cloud_model <name>  (available: {some}…)"
+    if not model:
+        return False, "choose a model with: munshi config cloud_model <name>"
+    return True, "ok"
+
+
+def make_cloud(cfg: Config) -> LLMFn:
+    base, model, key = _cloud(cfg)
+
+    def chat(system: str, user: str) -> str:
+        for attempt in range(6):
+            r = requests.post(
+                f"{base}/chat/completions",
+                headers=_headers(key),
+                json={"model": model, "temperature": 0.2,
+                      "messages": [{"role": "system", "content": system}, {"role": "user", "content": user}]},
+                timeout=cfg.ollama_timeout,
+            )
+            if r.status_code == 429 and attempt < 5:  # free tiers limit requests per minute: wait and retry
+                try:
+                    wait = float(r.headers.get("Retry-After", ""))
+                except ValueError:
+                    wait = 10 * (attempt + 1)
+                log.info("  %s rate limit reached; waiting %.0fs…", cfg.llm_provider, min(wait, 65))
+                time.sleep(min(max(wait, 1), 65))
+                continue
+            if not r.ok:
+                detail = ""
+                try:
+                    err = r.json().get("error", {})
+                    detail = err.get("message", "") if isinstance(err, dict) else str(err)
+                except ValueError:
+                    pass
+                raise requests.HTTPError(f"{cfg.llm_provider} error {r.status_code}: {detail[:200]}", response=r)
+            return strip_think(r.json()["choices"][0]["message"]["content"] or "")
+        raise requests.HTTPError(f"{cfg.llm_provider} kept answering 'rate limit reached'.")
+
+    return chat
+
+
+def make_llm(cfg: Config) -> LLMFn:
+    return make_ollama(cfg) if cfg.llm_provider == "ollama" else make_cloud(cfg)
 
 
 def ollama_ok(cfg: Config) -> tuple[bool, str]:
@@ -340,6 +468,21 @@ def media_duration(path: Path) -> float | None:
 TranscribeFn = Callable[[Path], tuple[list[Segment], str]]  # wav -> (segments, language)
 
 
+def load_wav(path: Path):
+    """Read the 16 kHz mono WAV that extract_audio() wrote, as the float array Whisper expects.
+    (Passing a file path would make faster-whisper decode it with PyAV, whose API changes
+    between versions; ffmpeg has already done the decoding.)"""
+    import wave
+
+    import numpy as np
+
+    with wave.open(str(path), "rb") as w:
+        if w.getsampwidth() != 2 or w.getnchannels() != 1 or w.getframerate() != 16000:
+            raise RuntimeError("Unexpected audio format from ffmpeg.")
+        pcm = w.readframes(w.getnframes())
+    return np.frombuffer(pcm, dtype=np.int16).astype(np.float32) / 32768.0
+
+
 def make_whisper(cfg: Config) -> TranscribeFn:
     model = None
 
@@ -351,7 +494,7 @@ def make_whisper(cfg: Config) -> TranscribeFn:
             log.info("Loading Whisper model '%s' (first run downloads it)…", cfg.whisper_model)
             model = WhisperModel(cfg.whisper_model, device=cfg.whisper_device, compute_type=cfg.whisper_compute_type)
         segments, info = model.transcribe(
-            str(wav),
+            load_wav(wav),
             language=cfg.whisper_language,
             vad_filter=True,
             beam_size=5,
@@ -404,7 +547,7 @@ def process_file(video: Path, title: str, workdir: Path, cfg: Config, transcribe
     who = {ts(l.start): l.speaker for l in lines}
     name = lambda t: (who.get(t) + ": ") if who.get(t) else ""  # noqa: E731
     if cfg.clean_transcript and llm:
-        log.info("Cleaning transcript with %s…", cfg.ollama_model)
+        log.info("Cleaning transcript with %s…", llm_name(cfg))
         cleaned, fallbacks = clean_transcript(lines, llm, cfg)
         if fallbacks:
             log.warning("  %d block(s) kept as raw text (LLM output didn't validate)", fallbacks)
@@ -413,11 +556,11 @@ def process_file(video: Path, title: str, workdir: Path, cfg: Config, transcribe
     transcript_plain = "\n".join(f"[{t}] {name(t)}{x}" for t, x in cleaned)
 
     if llm:
-        log.info("Writing summary with %s…", cfg.ollama_model)
+        log.info("Writing summary with %s…", llm_name(cfg))
         summary_body = summarize(transcript_plain, llm, cfg)
     else:
-        summary_body = ("_No summary: Ollama wasn't running when this meeting was processed. "
-                        "Start Ollama and click **Reprocess** in the dashboard._")
+        summary_body = ("_No summary: the language model wasn't available when this meeting was processed. "
+                        "Fix that (see `munshi config`), then run `munshi reprocess`._")
 
     started = meta.get("mr_started") or datetime.now(timezone.utc).isoformat()
     header = (
@@ -426,7 +569,8 @@ def process_file(video: Path, title: str, workdir: Path, cfg: Config, transcribe
         + (f"- **Meeting code:** {meta['mr_meeting']}\n" if meta.get("mr_meeting") else "")
         + (f"- **Length:** {ts(duration)}\n" if duration else "")
         + f"- **Language detected:** {language}\n"
-        f"- **Processed locally with:** Whisper `{cfg.whisper_model}` + Ollama `{cfg.ollama_model}`\n"
+        f"- **Transcribed with:** Whisper `{cfg.whisper_model}` (on this computer)\n"
+        + (f"- **Notes written by:** {llm_name(cfg)}\n" if llm else "")
     )
 
     summary_md = workdir / f"{title} - Summary.md"
