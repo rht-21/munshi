@@ -100,6 +100,7 @@ function el(tag, props = {}, ...kids) { const e = Object.assign(document.createE
 async function show(m, kind, box) {
   open[m.id] = kind; box.innerHTML = '';
   if (kind === 'recording') { box.append(el('video', { controls: true, src: `/files/${m.id}/recording` })); return; }
+  if (kind === 'screenshot') { box.append(el('img', { src: `/files/${m.id}/screenshot?${Date.now()}`, style: 'width:100%;border-radius:8px;margin-top:8px;border:1px solid var(--line)' })); return; }
   const text = await (await fetch(`/files/${m.id}/${kind}`)).text();
   box.append(el('pre', { textContent: text }));
 }
@@ -118,8 +119,8 @@ function renderMeetings(list) {
     const head = el('div', { className: 'row' }, el('span', { className: 'title', textContent: m.title }), badge);
     const when = el('div', { className: 'muted small', textContent: new Date(m.created * 1000).toLocaleString() + (m.source === 'calendar' ? ' · from calendar' : '') });
     const actions = el('div', { className: 'row', style: 'margin-top:8px' });
-    const names = { summary: 'Summary', transcript: 'Transcript', recording: 'Recording' };
-    for (const k of ['summary', 'transcript', 'recording']) if (m.files.includes(k) && !m.active && m.status !== 'processing') actions.append(el('button', { textContent: names[k], onclick: () => (open[m.id] === k ? (delete open[m.id], box.innerHTML = '') : show(m, k, box)) }));
+    const names = { summary: 'Summary', transcript: 'Transcript', recording: 'Recording', screenshot: 'What the bot saw' };
+    for (const k of ['summary', 'transcript', 'recording', 'screenshot']) if (m.files.includes(k) && !m.active && m.status !== 'processing') actions.append(el('button', { textContent: names[k], onclick: () => (open[m.id] === k ? (delete open[m.id], box.innerHTML = '') : show(m, k, box)) }));
     if (m.active) actions.append(el('button', { className: 'danger', textContent: 'Stop and leave', onclick: () => act(`/api/meetings/${m.id}/stop`) }));
     if (!m.active && m.status !== 'processing') {
       if (m.files.includes('recording')) actions.append(el('button', { textContent: 'Reprocess', onclick: () => act(`/api/meetings/${m.id}/reprocess`) }));

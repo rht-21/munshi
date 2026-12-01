@@ -3,13 +3,20 @@
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
-$py = Get-Command python -ErrorAction SilentlyContinue
-if (-not $py) { Write-Host "Python 3.10+ is needed. Install it from https://www.python.org/downloads/ (tick 'Add to PATH') and run this again."; exit 1 }
-python -c "import sys; sys.exit(sys.version_info < (3, 10))"
-if ($LASTEXITCODE -ne 0) { Write-Host "Python 3.10 or newer is needed."; exit 1 }
+# Find Python 3.10+ (tries the "py" launcher first, then "python").
+$PY = $null
+foreach ($cand in @(@("py", "-3.13"), @("py", "-3.12"), @("py", "-3.11"), @("py", "-3.10"), @("python"))) {
+  $exe = $cand[0]; $rest = @($cand | Select-Object -Skip 1)
+  if (Get-Command $exe -ErrorAction SilentlyContinue) {
+    & $exe @rest -c "import sys; sys.exit(sys.version_info < (3, 10))" 2>$null
+    if ($LASTEXITCODE -eq 0) { $PY = $cand; break }
+  }
+}
+if (-not $PY) { Write-Host "Python 3.10+ is needed. Install it from https://www.python.org/downloads/ (tick 'Add to PATH') and run this again."; exit 1 }
+$pyExe = $PY[0]; $pyArgs = @($PY | Select-Object -Skip 1)
 
 Write-Host "1/4  Creating a private Python environment (.venv)..."
-python -m venv .venv
+& $pyExe @pyArgs -m venv .venv
 .\.venv\Scripts\python -m pip install --quiet --upgrade pip
 .\.venv\Scripts\python -m pip install --quiet -e .
 

@@ -13,7 +13,14 @@ from .config import DEFAULTS
 from .manager import ACTIVE, Manager
 
 HERE = Path(__file__).parent
-FILES = {"summary": "* - Summary.md", "transcript": "* - Transcript.md", "srt": "*.srt", "recording": "recording.webm"}
+FILES = {"summary": "* - Summary.md", "transcript": "* - Transcript.md", "srt": "*.srt", "recording": "recording.webm",
+         "screenshot": "debug.png"}
+OUR_FILES = ("recording.webm", "audio.webm", "video.webm", "speakers.json", "segments.json",
+             "debug.png", "debug.txt", "audio.wav", "*.md", "*.srt")
+
+
+def only_our_files(folder: Path) -> bool:
+    return all(any(f.match(pat) for pat in OUR_FILES) for f in folder.iterdir())
 
 
 def make_app(manager: Manager, port: int) -> web.Application:
@@ -83,7 +90,7 @@ def make_app(manager: Manager, port: int) -> web.Application:
             raise ValueError("That meeting is still in progress.")
         folder = Path(m["dir"])
         # Only ever delete a folder this app created (it holds our recording or nothing at all).
-        if folder.is_dir() and ((folder / "recording.webm").exists() or not any(folder.iterdir())):
+        if folder.is_dir() and only_our_files(folder):
             shutil.rmtree(folder, ignore_errors=True)
         manager.db.delete(m["id"])
         return web.json_response({})

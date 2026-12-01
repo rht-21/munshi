@@ -65,9 +65,12 @@ async def test_stop_button_and_audio_only(fake_meet, tmp_path):
 async def test_denied_and_never_admitted(fake_meet, tmp_path):
     res = await bot.run_bot(fake_meet + "?deny=1", settings(), tmp_path / "a", lambda s: None, asyncio.Event(), allow_any_host=True)
     assert res.outcome == "refused"
+    assert "denied your request" in res.error, res.error  # Meet's own words are shown
+    assert (tmp_path / "a" / "debug.png").stat().st_size > 1000
     res = await bot.run_bot(fake_meet + "?never=1", settings(), tmp_path / "b", lambda s: None, asyncio.Event(), allow_any_host=True)
     assert res.outcome == "not_admitted"
     assert not (tmp_path / "b" / "recording.webm").exists()
+    assert (tmp_path / "b" / "debug.png").exists()
 
 
 async def test_rejects_non_meet_links(tmp_path):

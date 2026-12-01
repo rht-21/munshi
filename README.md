@@ -44,14 +44,14 @@ computer's time and disk space.
 
 ## Install
 
-You need **Python 3.10+** and about **16 GB of RAM** (8 GB works with smaller models, see below).
+You need **Python 3.10+** (on a Mac: `brew install python@3.12`) and about **16 GB of RAM** (8 GB works with smaller models, see below).
 
 **macOS / Linux**
 
 ```bash
 git clone https://github.com/rht-21/munshi && cd munshi
-./install.sh
-./run.sh
+bash install.sh
+bash run.sh
 ```
 
 **Windows** (PowerShell)
@@ -68,7 +68,7 @@ time a meeting is processed.
 
 ## Use
 
-1. Start the app (`./run.sh` or `run.bat`). The dashboard opens in your browser.
+1. Start the app (`bash run.sh`, or double-click `run.bat` on Windows). The dashboard opens in your browser.
 2. Paste a Meet link and click **Send bot**. A Chromium window opens and asks to join as "Munshi (notetaker)".
 3. Someone in the meeting clicks **Admit**.
 4. The bot posts a short "I'm recording" message in the chat, records, and leaves when the meeting ends,
@@ -111,6 +111,8 @@ If Ollama isn't running you still get a transcript; start Ollama and click **Rep
 
 ## Things to know
 
+* **Google Chrome recommended.** If Chrome is installed the bot uses it; Meet is less likely to turn away
+  a normal Chrome than the bundled test browser.
 * **The host has to admit the bot.** It joins as a guest, like any outside participant.
   Meetings whose organisation blocks guests can't be recorded.
 * **Keep your computer on and awake** during the meeting, and **don't minimise the bot's window**
@@ -129,7 +131,8 @@ If Ollama isn't running you still get a transcript; start Ollama and click **Rep
 | Problem | What to do |
 |---|---|
 | "Couldn't find Meet's join button" | Meet's page changed. Check for an update of this project, or adjust `SEL` in `munshi/bot.py`. |
-| Bot is "Not let in" | Nobody clicked Admit within 10 minutes, the host declined, or the meeting blocks guests. |
+| Bot is "Not let in" right away | Click **What the bot saw** to see Meet's screen. "You can't join this video call" usually means the meeting's organisation only allows its own accounts. Ask the organiser to allow guests, or test with a meeting created from a personal Gmail account. |
+| Bot is "Not let in" after a while | Nobody clicked Admit within 10 minutes, or the host declined. |
 | "Summaries are off" banner | Start Ollama, and run `ollama pull llama3.1:8b` if the model is missing. |
 | Recording has no video | Don't minimise the bot window. Audio and notes are unaffected. |
 | Transcript is poor | Pick a bigger Whisper model, set the spoken language, and add names to "Names and terms". |

@@ -158,6 +158,38 @@ async def _page_text(page) -> str:
         return ""
 
 
+def _quote(regex: re.Pattern, text: str) -> str | None:
+    """The line of the page that matched, so errors show Meet's own words."""
+    m = regex.search(text)
+    if not m:
+        return None
+    start = text.rfind("\n", 0, m.start()) + 1
+    end = text.find("\n", m.end())
+    return text[start:end if end != -1 else None].strip()[:200]
+
+
+async def _save_debug(page, out_dir: Path) -> None:
+    """Keep a screenshot and the page text of what the bot saw, for troubleshooting."""
+    try:
+        await page.screenshot(path=str(out_dir / "debug.png"))
+        (out_dir / "debug.txt").write_text(await _page_text(page), encoding="utf-8")
+    except Exception:  # noqa: BLE001
+        pass
+
+
+async def _launch(p, s, args: list[str], headless: bool):
+    """Prefer the user's real Google Chrome: Meet treats it like a normal browser.
+    Fall back to Playwright's bundled Chromium."""
+    common = dict(headless=headless, args=args, ignore_default_args=["--enable-automation"])
+    if s["chrome_path"]:
+        return await p.chromium.launch(executable_path=s["chrome_path"], **common)
+    try:
+        return await p.chromium.launch(channel="chrome", **common)
+    except Exception:  # noqa: BLE001 – Chrome isn't installed
+        log.info("Google Chrome not found; using the bundled Chromium.")
+        return await p.chromium.launch(**common)
+
+
 async def _mux(video: Path, audio: Path, out: Path) -> None:
     proc = await asyncio.create_subprocess_exec(
         FFMPEG, "-nostdin", "-y", "-loglevel", "error", "-i", str(video), "-i", str(audio),
@@ -200,8 +232,9 @@ async def run_bot(url: str, s, out_dir: Path, on_status: Callable[[str], None], 
         args.append("--no-sandbox")
 
     async with async_playwright() as p:
-        browser = await p.chromium.launch(headless=headless, executable_path=s["chrome_path"] or None, args=args)
+        browser = await _launch(p, s, args, headless)
         screen = None
+        page = None
         audio_file = audio_path.open("wb")
         try:
             context = await browser.new_context(viewport={"width": 1280, "height": 720}, locale="en-US")
@@ -225,8 +258,10 @@ async def run_bot(url: str, s, out_dir: Path, on_status: Callable[[str], None], 
             deadline = time.time() + 60
             joined_click = False
             while time.time() < deadline and not joined_click:
-                if SEL["refused_text"].search(await _page_text(page)):
-                    return BotResult("refused", error="Meet refused the bot (the meeting may not allow guests, or the link is wrong).")
+                said = _quote(SEL["refused_text"], await _page_text(page))
+                if said:
+                    await _save_debug(page, out_dir)
+                    return BotResult("refused", error=f"Meet wouldn't let the bot in: “{said}”")
                 await _click_if_there(page.get_by_role("button", name=SEL["dismiss_button"]), 300)
                 name = page.locator(SEL["name_input"]).first
                 if await name.count() and await name.is_visible():
@@ -237,6 +272,7 @@ async def run_bot(url: str, s, out_dir: Path, on_status: Callable[[str], None], 
                 if not joined_click:
                     await asyncio.sleep(1)
             if not joined_click:
+                await _save_debug(page, out_dir)
                 return BotResult("error", error="Couldn't find Meet's join button. Meet's page may have changed; see README → Troubleshooting.")
 
             # ---- lobby: wait for the host to admit the bot ----
@@ -248,9 +284,12 @@ async def run_bot(url: str, s, out_dir: Path, on_status: Callable[[str], None], 
                     break
                 if stop.is_set():
                     return BotResult("not_admitted", error="Stopped while waiting to be let in.")
-                if SEL["refused_text"].search(await _page_text(page)):
-                    return BotResult("refused", error="The host didn't let the bot in.")
+                said = _quote(SEL["refused_text"], await _page_text(page))
+                if said:
+                    await _save_debug(page, out_dir)
+                    return BotResult("refused", error=f"Meet wouldn't let the bot in: “{said}”")
                 if time.time() > deadline:
+                    await _save_debug(page, out_dir)
                     return BotResult("not_admitted", error="Nobody let the bot in before the waiting time ran out.")
                 await asyncio.sleep(1)
 
@@ -315,6 +354,8 @@ async def run_bot(url: str, s, out_dir: Path, on_status: Callable[[str], None], 
             await _click_if_there(leave, 1500)
         except Exception as e:  # noqa: BLE001
             log.exception("Bot failed")
+            if page is not None:
+                await _save_debug(page, out_dir)
             if state["t0"] is None:
                 return BotResult("error", error=str(e)[:300])
         finally:

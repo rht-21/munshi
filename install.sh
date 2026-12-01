@@ -3,10 +3,24 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-PY=$(command -v python3 || true)
-if [ -z "$PY" ] || ! "$PY" -c 'import sys; sys.exit(sys.version_info < (3, 10))'; then
-  echo "Python 3.10 or newer is needed. Get it from https://www.python.org/downloads/ and run this again."; exit 1
+# Find a Python that is 3.10 or newer (macOS's built-in python3 is often older).
+PY=""
+for cand in python3.13 python3.12 python3.11 python3.10 python3 /opt/homebrew/bin/python3 /usr/local/bin/python3; do
+  if command -v "$cand" >/dev/null 2>&1 && "$cand" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
+    PY=$(command -v "$cand"); break
+  fi
+done
+if [ -z "$PY" ]; then
+  echo "Python 3.10 or newer is needed."
+  if [ "$(uname)" = "Darwin" ]; then
+    echo "  On a Mac:  brew install python@3.12   (or download it from https://www.python.org/downloads/)"
+  else
+    echo "  Install it with your package manager, or from https://www.python.org/downloads/"
+  fi
+  echo "Then run:  bash install.sh"
+  exit 1
 fi
+echo "Using $("$PY" --version) at $PY"
 
 echo "1/4  Creating a private Python environment (.venv)…"
 "$PY" -m venv .venv
@@ -39,4 +53,4 @@ cd "$(dirname "$0")" && exec .venv/bin/python -m munshi "$@"
 RUN
 chmod +x run.sh
 echo
-echo "Done. Start the app with:  ./run.sh"
+echo "Done. Start the app with:  bash run.sh"
