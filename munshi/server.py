@@ -10,6 +10,7 @@ from aiohttp import web
 
 from . import core
 from .config import DEFAULTS
+from .bot import find_browser
 from .manager import ACTIVE, Manager
 
 HERE = Path(__file__).parent
@@ -62,6 +63,7 @@ def make_app(manager: Manager, port: int) -> web.Application:
         ok, why = await ollama_status()
         return web.json_response({
             "settings": manager.s.data,
+            "browser": manager.s["chrome_path"] or find_browser() or "bundled Chromium",
             "meetings": [meeting_view(m) for m in manager.db.all()],
             "ollama": {"ok": ok, "detail": why},
             "calendar": {

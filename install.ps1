@@ -40,4 +40,5 @@ if (Get-Command ollama -ErrorAction SilentlyContinue) {
 }
 
 Set-Content -Path run.bat -Value "@echo off`r`ncd /d %~dp0`r`n.venv\Scripts\python -m munshi %*"
-Write-Host "`nDone. Start the app by double-clicking run.bat"
+Write-Host "`nDone. Try:  .\run.bat join <meet link>"
+Write-Host "Or type 'munshi' after adding this folder's .venv\Scripts to your PATH: $PSScriptRoot\.venv\Scripts"

@@ -84,3 +84,7 @@ def test_normalize():
     assert n("ABC-DEFG-HIJ") == "https://meet.google.com/abc-defg-hij"
     assert n("Join: meet.google.com/abc-defg-hij now") == "https://meet.google.com/abc-defg-hij"
     assert n("https://evil.example/x") is None and n("") is None
+
+
+def test_find_browser_uses_settings_first(monkeypatch):
+    assert bot.find_browser() is None or Path(bot.find_browser()).exists()

@@ -1,26 +1,57 @@
-"""munshi – start the dashboard, or process one file.
+"""Munshi: a notetaker bot for Google Meet that runs on your own computer.
 
-  python -m munshi                 start the app and open the dashboard
-  python -m munshi process FILE    transcribe + summarise a recording you already have
+  munshi join <meet link>         send the bot to a meeting; notes print here when it ends
+  munshi watch                    join meetings from your calendar automatically
+  munshi list                     your recorded meetings
+  munshi show [n] [--transcript]  print a meeting's summary (or transcript)
+  munshi config [name [value]]    see or change settings
+  munshi process <file>           make notes from a recording you already have
+  munshi dashboard                use the web dashboard instead
 """
 from __future__ import annotations
 
 import argparse
 import logging
 import os
+import sys
 import webbrowser
 from pathlib import Path
 
 
 def main() -> None:
     ap = argparse.ArgumentParser(prog="munshi", description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--port", type=int, default=int(os.environ.get("MUNSHI_PORT", "8765")))
-    ap.add_argument("--no-browser", action="store_true", help="don't open the dashboard automatically")
     sub = ap.add_subparsers(dest="cmd")
+    j = sub.add_parser("join", help="send the bot to a meeting")
+    j.add_argument("link")
+    j.add_argument("--title", help="name for this meeting's notes")
+    sub.add_parser("watch", help="auto-join calendar meetings")
+    sub.add_parser("list", help="list meetings")
+    sh = sub.add_parser("show", help="print a meeting's notes")
+    sh.add_argument("which", nargs="?", help="number from `munshi list`, or 'latest' (default)")
+    sh.add_argument("--transcript", action="store_true")
+    c = sub.add_parser("config", help="see or change settings")
+    c.add_argument("key", nargs="?")
+    c.add_argument("value", nargs="?")
     p = sub.add_parser("process", help="process a local audio/video file")
     p.add_argument("file", type=Path)
+    d = sub.add_parser("dashboard", help="open the web dashboard")
+    d.add_argument("--port", type=int, default=int(os.environ.get("MUNSHI_PORT", "8765")))
+    d.add_argument("--no-browser", action="store_true")
     args = ap.parse_args()
-    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", datefmt="%H:%M:%S")
+
+    if not args.cmd:
+        ap.print_help()
+        return
+    logging.basicConfig(level=logging.INFO, format="  %(message)s")
+    for noisy in ("aiohttp.access", "faster_whisper"):
+        logging.getLogger(noisy).setLevel(logging.WARNING)
+
+    from . import cli
+
+    commands = {"join": cli.cmd_join, "watch": cli.cmd_watch, "list": cli.cmd_list,
+                "show": cli.cmd_show, "config": cli.cmd_config}
+    if args.cmd in commands:
+        sys.exit(commands[args.cmd](args))
 
     from . import core
     from .config import DB, Settings
@@ -44,10 +75,10 @@ def main() -> None:
 
     app = make_app(Manager(settings, DB()), args.port)
     url = f"http://127.0.0.1:{args.port}"
-    print(f"\n  Munshi is running → {url}\n  Keep this window open. Press Ctrl+C to quit.\n")
+    print(f"\n  Munshi dashboard → {url}\n  Keep this window open. Press Ctrl+C to quit.\n")
     if not args.no_browser:
         webbrowser.open(url)
-    web.run_app(app, host="127.0.0.1", port=args.port, print=None)
+    web.run_app(app, host="127.0.0.1", port=args.port, print=None, access_log=None)
 
 
 if __name__ == "__main__":

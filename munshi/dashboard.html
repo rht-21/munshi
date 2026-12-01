@@ -45,7 +45,7 @@
       <input class="grow" type="text" id="url" placeholder="Paste a Google Meet link, e.g. meet.google.com/abc-defg-hij" required />
       <button class="primary" type="submit">Send bot</button>
     </form>
-    <p class="muted small" style="margin:8px 0 0">A browser window opens and joins as “<span id="botName"></span>”. Someone in the meeting has to click <b>Admit</b>. Don't minimise that window; it can sit behind your other windows.</p>
+    <p class="muted small" style="margin:8px 0 0">A browser window opens and joins as “<span id="botName"></span>”. Someone in the meeting has to click <b>Admit</b>. Don't minimise that window; it can sit behind your other windows. <span class="muted">Bot's browser: <span id="browserName"></span></span></p>
   </div>
 
   <div class="card" id="calCard" hidden>
@@ -64,6 +64,7 @@
       <form id="settingsForm" style="margin-top:10px">
         <label class="field"><span>Bot's name in the meeting</span><input type="text" name="bot_name" /></label>
         <label class="field"><span>Save meetings in this folder<br><span class="muted small">Tip: pick a folder inside Google Drive for desktop to back up to Drive for free.</span></span><input type="text" name="output_dir" /></label>
+        <label class="field"><span>Browser the bot uses<br><span class="muted small">Empty = find Chrome, Brave or Edge automatically.</span></span><input type="text" name="chrome_path" placeholder="/Applications/Brave Browser.app/Contents/MacOS/Brave Browser" /></label>
         <label class="field"><span>Record video (not just audio)</span><input type="checkbox" name="record_video" /></label>
         <label class="field"><span>Post a “recording” message in the meeting chat</span><input type="checkbox" name="announce" /></label>
         <label class="field"><span>Chat message</span><input type="text" name="announce_text" /></label>
@@ -140,6 +141,7 @@ async function refresh() {
   let st;
   try { st = await api('/api/state'); } catch (e) { flash('The app is not running. Start it again and reload this page.', true); return; }
   $('botName').textContent = st.settings.bot_name;
+  $('browserName').textContent = st.browser.split(/[\\/]/).pop();
   renderMeetings(st.meetings);
   const cal = st.calendar;
   $('calCard').hidden = !st.settings.ical_url;

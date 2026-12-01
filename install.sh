@@ -53,4 +53,7 @@ cd "$(dirname "$0")" && exec .venv/bin/python -m munshi "$@"
 RUN
 chmod +x run.sh
 echo
-echo "Done. Start the app with:  bash run.sh"
+echo "Done. Try:  bash run.sh join <meet link>"
+echo
+echo "Shortcut: add this line to your ~/.zshrc (or ~/.bashrc) to type just 'munshi':"
+echo "  alias munshi=\"$(pwd)/.venv/bin/munshi\""

@@ -18,11 +18,17 @@ the meeting ends. Your computer then turns the recording into a transcript and m
 (Whisper + Ollama). No cloud service, no account, no subscription.
 
 ```
- Dashboard (http://127.0.0.1:8765)        Bot (a Chromium window on your PC)        Local AI
- ─────────────────────────────────        ──────────────────────────────────        ────────
- paste a link / calendar auto-join ──►    joins Meet as "Munshi (notetaker)" ──►   Whisper: transcript
- watch status, read notes                 records audio + video, who spoke          Ollama:  clean-up + summary
-                                          leaves when the meeting ends              files saved in ~/Munshi Notes
+$ munshi join meet.google.com/abc-defg-hij
+[10:00:02] Joining the meeting…
+[10:00:06] Waiting for someone to click Admit…
+[10:00:15] ● Recording. Press Ctrl+C to stop and leave.
+[10:42:51] Saving the recording…
+[10:42:55] Transcribing and summarising on this computer (this takes a few minutes)…
+[10:47:30] Done.
+──────────────────────────────────────
+# Weekly sync
+## TL;DR
+…
 ```
 
 > **Status: early release.** The bot is tested automatically against a stand-in Meet page, and real-world
@@ -51,7 +57,6 @@ You need **Python 3.10+** (on a Mac: `brew install python@3.12`) and about **16 
 ```bash
 git clone https://github.com/rht-21/munshi && cd munshi
 bash install.sh
-bash run.sh
 ```
 
 **Windows** (PowerShell)
@@ -59,7 +64,6 @@ bash run.sh
 ```powershell
 git clone https://github.com/rht-21/munshi; cd munshi
 powershell -ExecutionPolicy Bypass -File install.ps1
-.\run.bat
 ```
 
 The installer sets up a private Python environment, downloads the bot's browser, and offers to install
@@ -68,12 +72,25 @@ time a meeting is processed.
 
 ## Use
 
-1. Start the app (`bash run.sh`, or double-click `run.bat` on Windows). The dashboard opens in your browser.
-2. Paste a Meet link and click **Send bot**. A Chromium window opens and asks to join as "Munshi (notetaker)".
-3. Someone in the meeting clicks **Admit**.
-4. The bot posts a short "I'm recording" message in the chat, records, and leaves when the meeting ends,
-   when everyone else has left, or when you click **Stop and leave**.
-5. A few minutes later the dashboard shows the **Summary**, **Transcript** and **Recording**.
+Run these from the `munshi` folder. (`bash run.sh …` on macOS/Linux, `run.bat …` on Windows; the
+installer also prints a one-line shortcut so you can type just `munshi`.)
+
+| Command | What it does |
+|---|---|
+| `munshi join <meet link>` | Sends the bot. The terminal shows its progress, and the notes print here when the meeting ends. |
+| `munshi watch` | Joins every meeting on your calendar that has a Meet link. Leave it running. |
+| `munshi list` | Your recorded meetings, numbered. |
+| `munshi show 1` | Prints a meeting's summary. Add `--transcript` for the full transcript. |
+| `munshi config` | Shows settings. `munshi config bot_name "Rohit's notes"` changes one. |
+| `munshi process <file>` | Makes notes from a recording you already have. |
+| `munshi dashboard` | The same things in a web page, if you prefer. |
+
+When the bot asks to join, someone in the meeting clicks **Admit**. It posts a short "I'm recording"
+message in the chat, records, and leaves when the meeting ends, when everyone else has left, or when you
+press **Ctrl+C**. A few minutes later the summary appears in your terminal.
+
+The bot runs in its own browser window. Leave it open (it can sit behind other windows); minimising it
+can stop the video.
 
 Each meeting gets its own folder in `~/Munshi Notes`:
 
@@ -87,15 +104,21 @@ Each meeting gets its own folder in `~/Munshi Notes`:
 ### Join calendar meetings automatically
 
 In Google Calendar, open **Settings → (your calendar) → Integrate calendar** and copy the
-**Secret address in iCal format**. Paste it into the dashboard's Settings and turn on
-**Join calendar meetings automatically**. The bot then joins every event that has a Meet link, one minute
-before it starts. Treat that address like a password; it stays in a settings file on your computer.
+**Secret address in iCal format**. Then:
+
+```bash
+munshi config ical_url "https://calendar.google.com/calendar/ical/…/basic.ics"
+munshi watch
+```
+
+The bot joins every event that has a Meet link, one minute before it starts, for as long as
+`munshi watch` is running. Treat that address like a password; it stays in a settings file on your computer.
 (Some organisations turn the secret address off. Pasting links still works.)
 
 ### Back up to Google Drive (optional, still free)
 
-Install [Google Drive for desktop](https://www.google.com/drive/download/) and set
-**Save meetings in this folder** to a folder inside your Drive. Drive syncs the files; the app needs no
+Install [Google Drive for desktop](https://www.google.com/drive/download/) and save meetings inside it,
+for example `munshi config output_dir "~/Google Drive/My Drive/Munshi Notes"`. Drive syncs the files; the app needs no
 Google sign-in.
 
 ### Smaller or better models
@@ -106,17 +129,20 @@ Google sign-in.
 | 16 GB RAM (default) | `small` | `llama3.1:8b` |
 | GPU / fast Apple Silicon | `large-v3-turbo` | a 14B+ model |
 
-Change them in Settings, run `ollama pull <model>`, and use **Reprocess** on any meeting to redo its notes.
-If Ollama isn't running you still get a transcript; start Ollama and click **Reprocess** for the summary.
+Change them with `munshi config whisper_model base` and `munshi config ollama_model gemma3:4b`, then run
+`ollama pull <model>`. If Ollama isn't running you still get a transcript; start Ollama and use
+**Reprocess** in `munshi dashboard` to add the summary.
 
 ## Things to know
 
-* **Google Chrome recommended.** If Chrome is installed the bot uses it; Meet is less likely to turn away
-  a normal Chrome than the bundled test browser.
+* **Use a normal browser for the bot.** Munshi uses your installed Chrome, Brave or Edge (in that order),
+  in a separate profile, so it never touches your own tabs or logins. Meet is more likely to turn away
+  Playwright's bundled test browser. You can choose the browser in Settings.
 * **The host has to admit the bot.** It joins as a guest, like any outside participant.
   Meetings whose organisation blocks guests can't be recorded.
-* **Keep your computer on and awake** during the meeting, and **don't minimise the bot's window**
-  (it can sit behind other windows). A minimised window may stop the video.
+* **Keep your computer on and awake** during the meeting.
+* **The bot needs a visible browser window.** Google refuses hidden (headless) browsers, and Munshi
+  doesn't try to get around that. Leave the window open behind your other windows.
 * **The bot drives Meet's web page**, because Google offers no free API for this. When Google changes the
   page, joining can break until the selectors are updated. They all live in one place: `SEL` at the top
   of `munshi/bot.py`. Fixes are very welcome as pull requests.
@@ -130,8 +156,8 @@ If Ollama isn't running you still get a transcript; start Ollama and click **Rep
 
 | Problem | What to do |
 |---|---|
+| `Meet wouldn't let the bot in: "You can't join this video call"` | Open `debug.png` in that meeting's folder. Usually the meeting only allows its own organisation's accounts. Try a meeting created from a personal Gmail account. |
 | "Couldn't find Meet's join button" | Meet's page changed. Check for an update of this project, or adjust `SEL` in `munshi/bot.py`. |
-| Bot is "Not let in" right away | Click **What the bot saw** to see Meet's screen. "You can't join this video call" usually means the meeting's organisation only allows its own accounts. Ask the organiser to allow guests, or test with a meeting created from a personal Gmail account. |
 | Bot is "Not let in" after a while | Nobody clicked Admit within 10 minutes, or the host declined. |
 | "Summaries are off" banner | Start Ollama, and run `ollama pull llama3.1:8b` if the model is missing. |
 | Recording has no video | Don't minimise the bot window. Audio and notes are unaffected. |
@@ -168,7 +194,8 @@ munshi/
   core.py           ffmpeg → Whisper → Ollama pipeline
   calendar_sync.py  reads the iCal feed
   manager.py        runs bots, the processing queue and calendar auto-join
-  server.py         local-only web server + dashboard.html
+  cli.py            terminal commands (join, watch, list, show, config)
+  server.py         optional local-only web dashboard
 ```
 
 ## License

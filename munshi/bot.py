@@ -177,17 +177,60 @@ async def _save_debug(page, out_dir: Path) -> None:
         pass
 
 
+BROWSERS = {
+    "darwin": [
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+        "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+        "/Applications/Chromium.app/Contents/MacOS/Chromium",
+        "~/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "~/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
+    ],
+    "win32": [
+        r"%PROGRAMFILES%\Google\Chrome\Application\chrome.exe",
+        r"%PROGRAMFILES(X86)%\Google\Chrome\Application\chrome.exe",
+        r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe",
+        r"%PROGRAMFILES%\BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"%LOCALAPPDATA%\BraveSoftware\Brave-Browser\Application\brave.exe",
+        r"%PROGRAMFILES(X86)%\Microsoft\Edge\Application\msedge.exe",
+        r"%PROGRAMFILES%\Microsoft\Edge\Application\msedge.exe",
+    ],
+    "linux": ["google-chrome", "google-chrome-stable", "brave-browser", "microsoft-edge", "chromium", "chromium-browser"],
+}
+
+
+def find_browser() -> str | None:
+    """An installed Chromium-family browser (Chrome, Brave, Edge, Chromium), if any.
+    Meet is more likely to accept these than Playwright's bundled test browser."""
+    import shutil
+    import sys
+
+    plat = "darwin" if sys.platform == "darwin" else "win32" if sys.platform.startswith("win") else "linux"
+    for cand in BROWSERS[plat]:
+        if plat == "linux":
+            hit = shutil.which(cand)
+            if hit:
+                return hit
+            continue
+        path = Path(os.path.expandvars(os.path.expanduser(cand)))
+        if path.is_file():
+            return str(path)
+    return None
+
+
 async def _launch(p, s, args: list[str], headless: bool):
-    """Prefer the user's real Google Chrome: Meet treats it like a normal browser.
-    Fall back to Playwright's bundled Chromium."""
-    common = dict(headless=headless, args=args, ignore_default_args=["--enable-automation"])
-    if s["chrome_path"]:
-        return await p.chromium.launch(executable_path=s["chrome_path"], **common)
-    try:
-        return await p.chromium.launch(channel="chrome", **common)
-    except Exception:  # noqa: BLE001 – Chrome isn't installed
-        log.info("Google Chrome not found; using the bundled Chromium.")
-        return await p.chromium.launch(**common)
+    """Use the browser chosen in Settings, else an installed Chrome/Brave/Edge, else the bundled Chromium."""
+    common = dict(headless=headless, args=args)
+    path = s["chrome_path"].strip() or find_browser()
+    if path:
+        try:
+            log.info("Bot is using the browser at %s", path)
+            return await p.chromium.launch(executable_path=path, **common)
+        except Exception as e:  # noqa: BLE001
+            log.warning("Couldn't start %s (%s); using the bundled Chromium.", path, e)
+    else:
+        log.info("No Chrome, Brave or Edge found; using the bundled Chromium.")
+    return await p.chromium.launch(**common)
 
 
 async def _mux(video: Path, audio: Path, out: Path) -> None:
@@ -222,7 +265,6 @@ async def run_bot(url: str, s, out_dir: Path, on_status: Callable[[str], None], 
         "--use-fake-device-for-media-stream",
         f"--use-file-for-fake-audio-capture={_silent_wav()}",
         "--autoplay-policy=no-user-gesture-required",
-        "--disable-blink-features=AutomationControlled",
         "--disable-backgrounding-occluded-windows",
         "--disable-renderer-backgrounding",
         "--disable-background-timer-throttling",

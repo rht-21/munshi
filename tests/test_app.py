@@ -174,3 +174,29 @@ async def test_calendar_auto_join_once(client, monkeypatch):
     m = client.manager.db.all()[0]
     assert m["source"] == "calendar" and m["title"] == "Standup"
     client.manager.stop(m["id"])
+
+
+async def test_cli_join_prints_status_and_summary(tmp_path, recording, monkeypatch, capsys):
+    from munshi import cli, manager as manager_mod
+
+    async def fake_bot(url, s, out_dir, on_status, stop):
+        for st in ("joining", "lobby", "recording"):
+            on_status(st)
+            await asyncio.sleep(0.6)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "recording.webm").write_bytes(recording.read_bytes())
+        return BotResult("recorded", recording=out_dir / "recording.webm")
+
+    monkeypatch.setattr(manager_mod, "run_bot", fake_bot)
+    monkeypatch.setattr(manager_mod.Manager.__init__, "__defaults__", (fake_bot,))
+    monkeypatch.setattr(core, "make_whisper", lambda cfg: fake_transcribe)
+    monkeypatch.setattr(core, "ollama_ok", lambda cfg: (False, "Ollama isn't running"))
+    monkeypatch.setattr(cli, "DB", lambda: DB(tmp_path / "cli.db"))
+    s = Settings(tmp_path / "s.json")
+    s.update({"output_dir": str(tmp_path / "out")})
+    assert await cli._join(s, "meet.google.com/abc-defg-hij", "Weekly sync") == 0
+    out = capsys.readouterr().out
+    for line in ("Joining", "Admit", "Recording", "Done.", "Weekly sync", "Files:"):
+        assert line in out, out
+    assert await cli._join(s, "nonsense", "") == 1
+    assert "doesn't look like a Google Meet link" in capsys.readouterr().out

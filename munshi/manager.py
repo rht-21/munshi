@@ -34,7 +34,7 @@ class Manager:
         self._ics = (0.0, "", "")  # fetched_at, url, text
         self._whisper = (None, None)  # model name, transcribe fn
 
-    async def start(self) -> None:
+    async def start(self, calendar: bool = True) -> None:
         for m in self.db.all(1000):  # recover from a previous run that was closed mid-way
             if m["status"] in ACTIVE:
                 if (Path(m["dir"]) / "recording.webm").exists():
@@ -44,7 +44,9 @@ class Manager:
                     self.db.set(m["id"], status="failed", error="The app was closed during this meeting.")
             elif m["status"] == "processing":
                 self.queue.put_nowait(m["id"])
-        self.tasks = [asyncio.ensure_future(self._processor()), asyncio.ensure_future(self._calendar_loop())]
+        self.tasks = [asyncio.ensure_future(self._processor())]
+        if calendar:
+            self.tasks.append(asyncio.ensure_future(self._calendar_loop()))
 
     async def close(self) -> None:
         for ev in self.stops.values():
