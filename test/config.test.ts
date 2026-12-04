@@ -104,3 +104,14 @@ test("timing_is_given_in_minutes", () => {
   );
   assert.equal(cfg.timing.lobbyTimeoutMs, 300_000);
 });
+
+test("rejects_video_larger_than_the_virtual_screen", () => {
+  assert.throws(
+    () =>
+      parseConfig(
+        `${base}llm:\n  provider: ollama\n  model: m\nvideo:\n  width: 2560\n  height: 1440\n`,
+        { DASHBOARD_PASSWORD: "pw" },
+      ),
+    /video\.width/,
+  );
+});

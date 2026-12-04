@@ -172,3 +172,15 @@ test("enqueued_sessions_are_finished", async () => {
   await flush();
   assert.deepEqual(finished, ["recovered"]);
 });
+
+test("drain_finishes_each_session_once", async () => {
+  const failed = session("f", "failed-session");
+  const { scheduler, finished } = harness({
+    fetchCalendar: async () => null,
+    retryable: () => [failed],
+  });
+  scheduler.enqueue([failed]);
+  await scheduler.tick(now);
+  await flush();
+  assert.deepEqual(finished, ["failed-session"]);
+});

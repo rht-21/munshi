@@ -1,0 +1,14 @@
+services:
+  munshi:
+    build: .
+    env_file: .env
+    volumes:
+      - ./data:/data
+      - ./config.yaml:/app/config.yaml:ro
+    ports:
+      - "8080:8080"
+      - "6080:6080"
+    shm_size: 1gb
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped

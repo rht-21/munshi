@@ -134,7 +134,10 @@ export class Scheduler {
   }
 
   async #drain(): Promise<void> {
-    const work = [...this.#queue.splice(0), ...this.#deps.retryable()];
-    for (const s of work) await this.#deps.finish(s);
+    const work = new Map<string, Session>();
+    for (const s of [...this.#queue.splice(0), ...this.#deps.retryable()]) {
+      if (!work.has(s.id)) work.set(s.id, s);
+    }
+    for (const s of work.values()) await this.#deps.finish(s);
   }
 }

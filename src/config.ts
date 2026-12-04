@@ -104,8 +104,9 @@ const fileSchema = z.object({
     }),
   video: z
     .object({
-      width: z.number().int().positive().default(1280),
-      height: z.number().int().positive().default(720),
+      // The container's virtual screen is 1920x1080; recordings are cropped from its top-left.
+      width: z.number().int().positive().max(1920).default(1280),
+      height: z.number().int().positive().max(1080).default(720),
       fps: z.number().int().positive().default(15),
     })
     .default({ width: 1280, height: 720, fps: 15 }),
