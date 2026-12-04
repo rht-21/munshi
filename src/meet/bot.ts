@@ -82,8 +82,9 @@ async function launch(
     viewport: null,
     args: [
       "--autoplay-policy=no-user-gesture-required",
+      // Xvfb has no window manager, so kiosk/maximize cannot size the window; match the screen explicitly.
+      "--window-size=1920,1080",
       "--window-position=0,0",
-      "--start-maximized",
       "--disable-infobars",
       ...(kiosk ? ["--kiosk"] : []),
     ],
@@ -94,6 +95,10 @@ async function launch(
 async function requestToJoin(page: Page, o: MeetingOptions): Promise<void> {
   await page.goto(o.meetUrl, { waitUntil: "load" });
   const nameInput = page.locator(selectors.nameInput).first();
+  const asGuest = page.getByRole("button", { name: selectors.continueAsGuest });
+  if (await appears(nameInput.or(joinButton(page)).or(asGuest), PAGE_LOAD_MS)) {
+    if (await visibleNow(asGuest)) await asGuest.click();
+  }
   if (!(await appears(nameInput.or(joinButton(page)), PAGE_LOAD_MS))) {
     throw new Error(
       "The Meet join page did not load (no name field or join button)",
@@ -107,8 +112,37 @@ async function requestToJoin(page: Page, o: MeetingOptions): Promise<void> {
     const button = page.locator(toggle).first();
     if (await visibleNow(button)) await button.click();
   }
-  if (await visibleNow(nameInput)) await nameInput.fill(o.botName);
-  await joinButton(page).click({ timeout: 10_000 });
+  await fillName(page, o.botName);
+  try {
+    // Meet keeps the join button disabled until a name is entered.
+    await joinButton(page).click({ timeout: 15_000 });
+  } catch (err) {
+    if (!(err instanceof errors.TimeoutError)) throw err;
+    throw new Error(
+      `The join button stayed disabled. Inputs on the page: ${await describeInputs(page)}`,
+    );
+  }
+}
+
+async function fillName(page: Page, botName: string): Promise<void> {
+  // The guest name field appears a moment after the page; fall back to the page's only text field.
+  const field = page
+    .locator(selectors.nameInput)
+    .or(page.locator('input[type="text"]:visible'))
+    .first();
+  if (await appears(field, 15_000)) await field.fill(botName);
+}
+
+/** For error messages when Meet's page changes: what inputs are actually there. */
+async function describeInputs(page: Page): Promise<string> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll("input")]
+      .map(
+        (i) =>
+          `type=${i.type} aria-label=${i.getAttribute("aria-label")} placeholder=${i.placeholder}`,
+      )
+      .join("; "),
+  );
 }
 
 async function waitForAdmission(
@@ -117,6 +151,10 @@ async function waitForAdmission(
 ): Promise<boolean> {
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
+    if (page.isClosed())
+      throw new Error(
+        "The bot's browser was closed while waiting to be admitted",
+      );
     if (await visibleNow(page.locator(selectors.inCall).first())) return true;
     if (await pageHasText(page, selectors.deniedTexts)) return false;
     if (await pageHasText(page, selectors.noResponseTexts)) {
