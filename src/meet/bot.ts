@@ -225,40 +225,30 @@ async function enableCaptions(page: Page, o: MeetingOptions): Promise<void> {
   }
 }
 
-/** Runs in the page: the first number found on an element whose aria-label matches the pattern. */
-function readParticipantCount(pattern: string): {
-  count: number | null;
-  labels: string[];
-} {
-  const re = new RegExp(pattern, "i");
-  const labels: string[] = [];
-  for (const el of document.querySelectorAll("[aria-label]")) {
-    const label = el.getAttribute("aria-label") ?? "";
-    if (!re.test(label)) continue;
-    labels.push(label);
-    const digits = `${label} ${el.textContent ?? ""}`.match(/\d+/)?.[0];
-    if (digits !== undefined) return { count: Number(digits), labels };
-  }
-  return { count: null, labels };
-}
-
 async function participantCount(
   page: Page,
   log: Log,
   warned: { done: boolean },
 ): Promise<number | null> {
-  const { count, labels } = await page
-    .evaluate(readParticipantCount, selectors.participantLabel)
-    .catch(() => ({ count: null, labels: [] }));
-  if (count === null && !warned.done) {
+  const text = await page
+    .getByRole("button", { name: selectors.peopleButton })
+    .first()
+    .textContent({ timeout: 1_000 })
+    .catch((err: unknown) => {
+      if (err instanceof errors.TimeoutError) return null;
+      throw err;
+    });
+  const digits = text?.match(/\d+/)?.[0];
+  if (digits !== undefined) return Number(digits);
+  if (!warned.done) {
     warned.done = true;
     log(
       "warn",
-      "Cannot read the participant count, so the bot will not notice being alone; update participantLabel in selectors.ts",
-      { labels: labels.slice(0, 20) },
+      "Cannot read the participant count, so the bot will not notice being alone; update peopleButton in selectors.ts",
+      { peopleButtonText: text },
     );
   }
-  return count;
+  return null;
 }
 
 async function endedReason(
