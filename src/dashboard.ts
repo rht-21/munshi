@@ -148,14 +148,16 @@ function renderPage({
 }: PageView): string {
   const banner =
     notice === "busy"
-      ? `<p class="notice">Already in a meeting. Try again when it ends.</p>`
+      ? `<p class="notice">The bot is busy (in a meeting, or the sign-in browser is open). Try again when it is free.</p>`
       : "";
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta http-equiv="refresh" content="15">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Munshi - Notetaker</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left;vertical-align:top}form{display:inline}.notice{background:#fff3cd;padding:.5rem}input[type=url]{width:24rem;max-width:100%}</style>
 </head><body><h1>Munshi - Notetaker</h1>${banner}
 <form method="post" action="/join"><label>Meet link <input type="url" name="url" required placeholder="https://meet.google.com/abc-defg-hij"></label> <button>Join now</button></form>
-<p><a href="${escapeHtml(vncUrl)}">Open the bot's browser</a> to watch it. To sign the bot in to Google once: ${postButton("/signin", "Open Google sign-in")} then use the browser link.</p>
+<p><a href="${escapeHtml(vncUrl)}">Open the bot's browser</a> to watch it live.</p>
+<h2>Bot's Google account</h2>
+<p>Give the bot its own Google account (not yours): its name is what people see in the meeting. Once, and again if Google signs it out: ${postButton("/signin", "Open Google sign-in")}, then <a href="${escapeHtml(vncUrl)}">open the bot's browser</a>, sign in by hand and close the window.</p>
 <h2>Next 24 hours</h2>${upcomingTable(meetings, skipped)}
 <h2>Recordings</h2><table><tr><th>Meeting</th><th>Started</th><th>Status</th><th></th></tr>${sessions.map(sessionRow).join("") || '<tr><td colspan="4">Nothing recorded yet.</td></tr>'}</table>
 </body></html>`;

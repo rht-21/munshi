@@ -33,14 +33,19 @@ Munshi/2026-12-04 10-00 Weekly Sync/
   summary.md           summary, decisions, action items
 ```
 
-> **Consent.** Munshi joins as a visible participant named "Munshi (notetaker for _you_)".
-> You are responsible for telling people they are being recorded and following the law
+> **Consent.** Munshi joins as a visible participant, under the name of the Google account you
+> give it. You are responsible for telling people they are being recorded and following the law
 > where you and they are.
+>
+> **Google's rules.** Munshi drives a real browser signed in to a Google account. Google may
+> restrict automated use of its services and can change Meet at any time; use an account you
+> can afford to lose, and check Google's terms for your situation.
 
 ## How it works
 
-A bot runs Chromium on a virtual screen inside the container. It joins as a guest
-(someone in the meeting admits it), turns on captions, and records the screen and the meeting
+A bot runs Chromium on a virtual screen inside the container, signed in to a Google account
+you set up for it. It asks to join (someone in the meeting admits it, or it joins directly
+inside your organisation), turns on captions, and records the screen and the meeting
 audio with ffmpeg. When it has been alone for 2 minutes, the call ends, or it is removed, it
 leaves. The captions are sent to your LLM for clean-up and notes, and the folder is copied to
 your storage. Local files are deleted only after the upload succeeds. If an upload fails,
@@ -122,6 +127,24 @@ Open the dashboard at `http://localhost:8080` on that machine. Any username work
 `DASHBOARD_PASSWORD`. Ports are published on `127.0.0.1` only; to reach them from another
 device, set `BIND_ADDR` in `.env` (see [Tailscale](#reaching-the-dashboard-with-tailscale-free)).
 
+### 5. Give the bot a Google account (once)
+
+Google turns away most automated guests ("You can't join this video call"), so the bot needs
+its own Google account.
+
+1. Create a free Gmail account for the bot. Its **name is what people see in the meeting**,
+   so call it something like "Munshi Notetaker" or "Asha's Notetaker".
+   Don't use your own account: the bot would appear as a second you, and Meet does not play
+   your own voice to your other device, so your speech would not be recorded.
+2. On the dashboard press **Open Google sign-in**, then **Open the bot's browser**
+   (VNC password: the first 8 characters of `DASHBOARD_PASSWORD`).
+3. Sign in to the bot's account **by hand** and close the browser window. Munshi never types
+   passwords for you. The login is kept in `data/chrome-profile`.
+4. Paste a Meet link into **Join now** and admit the bot to check it works.
+
+Meetings in your Google Workspace must allow external participants for a Gmail bot to ask to
+join. Alternatively, give the bot an account in your own organisation.
+
 ## The dashboard
 
 - **Join now** with any Meet link.
@@ -131,13 +154,8 @@ device, set `BIND_ADDR` in `.env` (see [Tailscale](#reaching-the-dashboard-with-
 - **Open the bot's browser**: watch the bot live (noVNC on port 6080). The VNC password is the
   first 8 characters of `DASHBOARD_PASSWORD`.
 
-### Signing the bot in to Google (optional)
-
-The bot joins as a guest by default. If your meetings don't allow guests, press **Open Google
-sign-in** on the dashboard (only while no meeting is being recorded), then **Open the bot's
-browser** and sign in to a Google account **by hand**. Close the window when done; it closes
-itself after 15 minutes. The session is kept in `data/chrome-profile`. Use a separate account for the bot, not your own, so people can see it's
-a recorder. Munshi never automates Google sign-in.
+**Open Google sign-in** works only while no meeting is being recorded, and closes itself after
+15 minutes. Use it again whenever Google signs the bot out.
 
 ## Free hosting on Oracle Cloud
 
@@ -172,7 +190,9 @@ then open `http://<vm-name>:8080`.
 
 | Problem                                          | What to check                                                                                                      |
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
-| Bot waits in the lobby, then gives up            | Someone has to admit it within 10 minutes. Workspace meetings must allow external guests.                          |
+| "You can't join this video call"                 | The bot is not signed in, or Google signed it out. Repeat [step 5](#5-give-the-bot-a-google-account-once).         |
+| Bot waits in the lobby, then gives up            | Someone has to admit it within 10 minutes. Workspace meetings must allow external participants.                    |
+| Recording has no meeting audio                   | The bot is signed in as one of the speakers. Give it its own account.                                              |
 | Bot joins but leaves at once, or misses captions | Meet changed its page. Watch the bot's browser and update [`src/meet/selectors.ts`](src/meet/selectors.ts).        |
 | Upload failed                                    | `docker compose run --rm --entrypoint rclone munshi lsd <remote>:` should list your folders. Then press **Retry**. |
 | Transcript failed                                | The recording and raw captions are uploaded anyway. Fix the LLM settings and press **Retry**.                      |

@@ -5,6 +5,8 @@ export const selectors = {
   nameInput: 'input[aria-label="Your name"], input[placeholder="Your name"]',
   joinButtons: ["Ask to join", "Join now", "Join anyway"],
   continueWithoutDevices: "Continue without microphone and camera",
+  // Some guest sessions get a chooser before the name field.
+  continueAsGuest: "Continue as guest",
   micOff:
     'div[role="button"][aria-label^="Turn off microphone"], button[aria-label^="Turn off microphone"]',
   cameraOff:

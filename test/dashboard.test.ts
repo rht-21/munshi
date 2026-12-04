@@ -123,7 +123,7 @@ test("reports_busy", async () => {
     const page = await (
       await fetch(`${base}/?notice=busy`, { headers: auth })
     ).text();
-    assert.match(page, /Already in a meeting/);
+    assert.match(page, /The bot is busy/);
   });
 });
 
@@ -267,5 +267,13 @@ test("sign_in_reports_busy", async () => {
       redirect: "manual",
     });
     assert.equal(res.headers.get("location"), "/?notice=busy");
+  });
+});
+
+test("page_explains_the_bot_account_step", async () => {
+  await withDashboard(fakeDeps().deps, async (base) => {
+    const page = await (await fetch(base, { headers: auth })).text();
+    assert.match(page, /Bot's Google account/);
+    assert.match(page, /Open Google sign-in/);
   });
 });

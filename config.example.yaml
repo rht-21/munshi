@@ -1,9 +1,10 @@
 # Munshi - Notetaker settings. Copy to config.yaml and edit.
 # Secrets (API key, dashboard password, calendar URL) go in .env, not here.
 
-# Your name: the bot joins as "Munshi (notetaker for <name>)".
+# Your name. Only used when the bot joins as a guest ("Munshi (notetaker for <name>)");
+# once the bot is signed in to its own Google account, Meet shows that account's name.
 name: Your Name
-# botName: Custom bot display name   # optional, overrides the default above
+# botName: Custom guest display name   # optional, overrides the default above
 
 # The email of the Google Calendar you connect. Munshi joins only meetings you
 # organised or accepted with this address.
