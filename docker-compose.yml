@@ -1,13 +1,16 @@
 services:
   munshi:
     build: .
+    # A fixed hostname keeps Chromium's profile valid across container re-creation.
+    hostname: munshi
     env_file: .env
     volumes:
       - ./data:/data
       - ./config.yaml:/app/config.yaml:ro
+    # Published on 127.0.0.1 unless BIND_ADDR in .env says otherwise (e.g. your Tailscale IP).
     ports:
-      - "8080:8080"
-      - "6080:6080"
+      - "${BIND_ADDR:-127.0.0.1}:8080:8080"
+      - "${BIND_ADDR:-127.0.0.1}:6080:6080"
     shm_size: 1gb
     extra_hosts:
       - "host.docker.internal:host-gateway"

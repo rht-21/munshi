@@ -118,8 +118,9 @@ docker compose up -d
 docker compose logs -f
 ```
 
-Open the dashboard at `http://<machine>:8080`. Any username works with your
-`DASHBOARD_PASSWORD`.
+Open the dashboard at `http://localhost:8080` on that machine. Any username works with your
+`DASHBOARD_PASSWORD`. Ports are published on `127.0.0.1` only; to reach them from another
+device, set `BIND_ADDR` in `.env` (see [Tailscale](#reaching-the-dashboard-with-tailscale-free)).
 
 ## The dashboard
 
@@ -132,9 +133,10 @@ Open the dashboard at `http://<machine>:8080`. Any username works with your
 
 ### Signing the bot in to Google (optional)
 
-The bot joins as a guest by default. If your meetings don't allow guests, open the bot's
-browser, sign in to a Google account **by hand** once, and the session is kept in
-`data/chrome-profile`. Use a separate account for the bot, not your own, so people can see it's
+The bot joins as a guest by default. If your meetings don't allow guests, press **Open Google
+sign-in** on the dashboard (only while no meeting is being recorded), then **Open the bot's
+browser** and sign in to a Google account **by hand**. Close the window when done; it closes
+itself after 15 minutes. The session is kept in `data/chrome-profile`. Use a separate account for the bot, not your own, so people can see it's
 a recorder. Munshi never automates Google sign-in.
 
 ## Free hosting on Oracle Cloud
@@ -156,14 +158,15 @@ which is plenty.
    meetings. Upgrading the account to **Pay As You Go** stops this and stays free within the
    Always Free limits.
 
-**Do not open ports 8080 or 6080 to the internet** in Oracle's security list. Reach the
-dashboard privately instead:
+**Do not open ports 8080 or 6080 to the internet** in Oracle's security list, and never set
+`BIND_ADDR` to a public IP. Reach the dashboard privately instead:
 
 ### Reaching the dashboard with Tailscale (free)
 
 Install [Tailscale](https://tailscale.com/download) on the VM (`curl -fsSL
-https://tailscale.com/install.sh | sh && sudo tailscale up`) and on your laptop or phone, then
-open `http://<vm-name>:8080`.
+https://tailscale.com/install.sh | sh && sudo tailscale up`) and on your laptop or phone. Put the
+VM's Tailscale address (`tailscale ip -4`) in `.env` as `BIND_ADDR`, run `docker compose up -d`,
+then open `http://<vm-name>:8080`.
 
 ## Troubleshooting
 
