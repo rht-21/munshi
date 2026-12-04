@@ -48,3 +48,39 @@ test("formats_timestamps", () => {
     "[01:02:03] Asha: hi\n[00:00:00] Ben: yo",
   );
 });
+
+test("keeps_text_when_meet_replaces_a_block", () => {
+  const log = new CaptionLog();
+  log.add({ blockId: 1, speaker: "Rohit", text: "New", atMs: 1000 });
+  log.add({
+    blockId: 1,
+    speaker: "Rohit",
+    text: "New arrivals are in.",
+    atMs: 2000,
+  });
+  log.add({ blockId: 1, speaker: "Rohit", text: "To you, right?", atMs: 9000 });
+  log.add({
+    blockId: 1,
+    speaker: "Rohit",
+    text: "To you, right? Book on things.",
+    atMs: 10000,
+  });
+  assert.deepEqual(log.lines(), [
+    { speaker: "Rohit", text: "New arrivals are in.", startMs: 1000 },
+    { speaker: "Rohit", text: "To you, right? Book on things.", startMs: 9000 },
+  ]);
+});
+
+test("small_corrections_update_the_same_line", () => {
+  const log = new CaptionLog();
+  log.add({ blockId: 1, speaker: "Asha", text: "Their going home", atMs: 0 });
+  log.add({
+    blockId: 1,
+    speaker: "Asha",
+    text: "They're going home now",
+    atMs: 500,
+  });
+  assert.deepEqual(log.lines(), [
+    { speaker: "Asha", text: "They're going home now", startMs: 0 },
+  ]);
+});

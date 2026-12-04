@@ -7,24 +7,39 @@ export type CaptionEvent = {
 
 export type CaptionLine = { speaker: string; text: string; startMs: number };
 
-/** Meet rewrites a caption block while recognition refines it, so the last text per block wins. */
+/** Meet rewrites a caption block while it refines recognition, and later replaces its text with the next sentence. */
 export class CaptionLog {
-  readonly #blocks = new Map<number, CaptionLine>();
+  readonly #lines: CaptionLine[] = [];
+  readonly #current = new Map<number, CaptionLine>();
 
   add(e: CaptionEvent): void {
-    const startMs = this.#blocks.get(e.blockId)?.startMs ?? e.atMs;
-    this.#blocks.set(e.blockId, {
-      speaker: e.speaker.trim(),
-      text: e.text.trim(),
-      startMs,
-    });
+    const text = e.text.trim();
+    const current = this.#current.get(e.blockId);
+    if (current && (current.text === "" || continues(current.text, text))) {
+      current.text = text;
+      current.speaker = e.speaker.trim();
+      return;
+    }
+    const line = { speaker: e.speaker.trim(), text, startMs: e.atMs };
+    this.#lines.push(line);
+    this.#current.set(e.blockId, line);
   }
 
   lines(): CaptionLine[] {
-    return [...this.#blocks.values()]
+    return this.#lines
       .filter((line) => line.text !== "")
+      .map((line) => ({ ...line }))
       .sort((a, b) => a.startMs - b.startMs);
   }
+}
+
+// Refinements keep the start of the sentence; a replacement starts somewhere else.
+const PREFIX = 3;
+function continues(previous: string, next: string): boolean {
+  return (
+    next.slice(0, PREFIX).toLowerCase() ===
+    previous.slice(0, PREFIX).toLowerCase()
+  );
 }
 
 function clock(ms: number): string {
