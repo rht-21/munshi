@@ -19,6 +19,8 @@ export type DashboardDeps = {
   /** Returns false when no session has this id. */
   retry(id: string): boolean;
   toggleSkip(key: string): void;
+  /** Opens the bot's browser on Google sign-in for a few minutes, unless a meeting is running. */
+  openSignIn(): "started" | "busy";
   log: Log;
 };
 
@@ -107,12 +109,35 @@ function meetingRow(m: Meeting, skipped: boolean): string {
 }
 
 type PageView = {
-  meetings: Meeting[];
+  /** null when the calendar could not be read. */
+  meetings: Meeting[] | null;
   sessions: Session[];
   skipped: Set<string>;
   notice: string | null;
   vncUrl: string;
 };
+
+function upcomingTable(
+  meetings: Meeting[] | null,
+  skipped: Set<string>,
+): string {
+  if (meetings === null) {
+    return `<p class="notice">Calendar unavailable. Check CALENDAR_ICS_URL and the logs; Join now still works.</p>`;
+  }
+  const rows = meetings.map((m) => meetingRow(m, skipped.has(m.key))).join("");
+  return `<table><tr><th>Meeting</th><th>Starts</th><th>Plan</th><th></th></tr>${rows || '<tr><td colspan="4">No meetings with a Meet link.</td></tr>'}</table>`;
+}
+
+async function readUpcoming(deps: DashboardDeps): Promise<Meeting[] | null> {
+  try {
+    return await deps.upcoming();
+  } catch (err) {
+    deps.log("warn", "Dashboard could not read the calendar", {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    return null;
+  }
+}
 
 function renderPage({
   meetings,
@@ -130,8 +155,8 @@ function renderPage({
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:60rem;margin:2rem auto;padding:0 1rem}table{border-collapse:collapse;width:100%}td,th{border-bottom:1px solid #ddd;padding:.4rem;text-align:left;vertical-align:top}form{display:inline}.notice{background:#fff3cd;padding:.5rem}input[type=url]{width:24rem;max-width:100%}</style>
 </head><body><h1>Munshi - Notetaker</h1>${banner}
 <form method="post" action="/join"><label>Meet link <input type="url" name="url" required placeholder="https://meet.google.com/abc-defg-hij"></label> <button>Join now</button></form>
-<p><a href="${escapeHtml(vncUrl)}">Open the bot's browser</a> (to watch it, or to sign in to Google once)</p>
-<h2>Next 24 hours</h2><table><tr><th>Meeting</th><th>Starts</th><th>Plan</th><th></th></tr>${meetings.map((m) => meetingRow(m, skipped.has(m.key))).join("") || '<tr><td colspan="4">No meetings with a Meet link.</td></tr>'}</table>
+<p><a href="${escapeHtml(vncUrl)}">Open the bot's browser</a> to watch it. To sign the bot in to Google once: ${postButton("/signin", "Open Google sign-in")} then use the browser link.</p>
+<h2>Next 24 hours</h2>${upcomingTable(meetings, skipped)}
 <h2>Recordings</h2><table><tr><th>Meeting</th><th>Started</th><th>Status</th><th></th></tr>${sessions.map(sessionRow).join("") || '<tr><td colspan="4">Nothing recorded yet.</td></tr>'}</table>
 </body></html>`;
 }
@@ -149,7 +174,7 @@ async function route(
   const url = new URL(req.url ?? "/", "http://dashboard");
   if (req.method === "GET" && url.pathname === "/") {
     const page = renderPage({
-      meetings: await deps.upcoming(),
+      meetings: await readUpcoming(deps),
       sessions: deps.sessions(),
       skipped: deps.skippedKeys(),
       notice: url.searchParams.get("notice"),
@@ -173,6 +198,9 @@ async function route(
       res,
       deps.joinNow(meetUrl) === "busy" ? "/?notice=busy" : "/",
     );
+  }
+  if (url.pathname === "/signin") {
+    return redirect(res, deps.openSignIn() === "busy" ? "/?notice=busy" : "/");
   }
   if (url.pathname === "/skip") {
     const key = form.get("key");

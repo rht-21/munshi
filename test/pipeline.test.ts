@@ -16,8 +16,13 @@ import {
   type SessionStatus,
 } from "../src/sessions.ts";
 
+const noLog = () => undefined;
+
 function setup(status: SessionStatus, overrides: Partial<Session> = {}) {
-  const store = new SessionStore(mkdtempSync(join(tmpdir(), "munshi-pipe-")));
+  const store = new SessionStore(
+    mkdtempSync(join(tmpdir(), "munshi-pipe-")),
+    noLog,
+  );
   const created = store.create(
     {
       key: "uid@2026-12-04T10:00:00.000Z",
@@ -119,6 +124,7 @@ test("retry_refine_reuploads", async () => {
 test("recovers_interrupted_sessions", () => {
   const store = new SessionStore(
     mkdtempSync(join(tmpdir(), "munshi-recover-")),
+    noLog,
   );
   const make = (id: string, status: SessionStatus, uploadAttempts = 0) => {
     const s = store.create(
@@ -156,7 +162,10 @@ test("recovers_interrupted_sessions", () => {
 });
 
 test("store_avoids_id_collisions", () => {
-  const store = new SessionStore(mkdtempSync(join(tmpdir(), "munshi-ids-")));
+  const store = new SessionStore(
+    mkdtempSync(join(tmpdir(), "munshi-ids-")),
+    noLog,
+  );
   const fields = {
     key: "k",
     title: "t",
@@ -170,7 +179,10 @@ test("store_avoids_id_collisions", () => {
 });
 
 test("store_lists_newest_first", () => {
-  const store = new SessionStore(mkdtempSync(join(tmpdir(), "munshi-list-")));
+  const store = new SessionStore(
+    mkdtempSync(join(tmpdir(), "munshi-list-")),
+    noLog,
+  );
   const base = {
     key: "k",
     title: "t",
@@ -182,4 +194,37 @@ test("store_lists_newest_first", () => {
     store.list().map((s) => s.id),
     ["new", "old"],
   );
+});
+
+test("store_skips_and_reports_unreadable_sessions", () => {
+  const dataDir = mkdtempSync(join(tmpdir(), "munshi-corrupt-"));
+  const problems: string[] = [];
+  const store = new SessionStore(dataDir, (_level, msg, ctx) =>
+    problems.push(`${msg} ${String(ctx?.id)}`),
+  );
+  store.create(
+    {
+      key: "k",
+      title: "t",
+      meetUrl: "https://meet.google.com/abc-defg-hij",
+      startedAt: "2026-12-04T10:00:00.000Z",
+    },
+    "good",
+  );
+  store.create(
+    {
+      key: "k2",
+      title: "t",
+      meetUrl: "https://meet.google.com/abc-defg-hij",
+      startedAt: "2026-12-04T10:00:00.000Z",
+    },
+    "bad",
+  );
+  writeFileSync(join(store.dir("bad"), "session.json"), "{ not json");
+  assert.deepEqual(
+    store.list().map((s) => s.id),
+    ["good"],
+  );
+  assert.equal(problems.length, 1);
+  assert.match(problems[0] ?? "", /bad/);
 });

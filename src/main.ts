@@ -4,7 +4,9 @@ import { loadConfig, type Config } from "./config.ts";
 import { createDashboard } from "./dashboard.ts";
 import { createCompleter } from "./llm.ts";
 import { log } from "./log.ts";
+import { openSignInBrowser, runMeeting } from "./meet/bot.ts";
 import { recordMeeting } from "./meetingRun.ts";
+import { startRecording } from "./recorder.ts";
 import {
   finishSession,
   isRetryableUpload,
@@ -48,8 +50,7 @@ function adhocMeeting(meetUrl: string, cfg: Config): Meeting {
 
 function main(): void {
   const cfg = loadConfig(process.env.MUNSHI_CONFIG ?? "/app/config.yaml");
-  const timeZone = process.env.TZ ?? "UTC";
-  const store = new SessionStore(cfg.dataDir);
+  const store = new SessionStore(cfg.dataDir, log);
   const skips = new SkipList(join(cfg.dataDir, "skips.json"));
   const complete = createCompleter(cfg.llm);
   const calendar = cachedCalendar(cfg.calendarIcsUrl);
@@ -68,7 +69,8 @@ function main(): void {
 
   const scheduler = new Scheduler({
     fetchCalendar: calendar,
-    startMeeting: (m) => recordMeeting(m, { cfg, store, timeZone, log }),
+    startMeeting: (m) =>
+      recordMeeting(m, { cfg, store, log, runMeeting, startRecording }),
     finish: (s) =>
       s.status.state === "done"
         ? retryRefine(s, pipeline)
@@ -117,6 +119,12 @@ function main(): void {
       scheduler.joinNow(adhocMeeting(url, cfg)) ? "started" : "busy",
     retry,
     toggleSkip: (key) => skips.toggle(key),
+    openSignIn: () =>
+      scheduler.occupy("Google sign-in browser", () =>
+        openSignInBrowser(join(cfg.dataDir, "chrome-profile")),
+      )
+        ? "started"
+        : "busy",
     log,
   });
 

@@ -31,6 +31,7 @@ function session(key: string, id = key): Session {
     startedAt: "2026-12-04T10:00:00.000Z",
     uploadAttempts: 0,
     refineError: null,
+    recordError: null,
     status: { state: "recording" },
   };
 }
@@ -183,4 +184,24 @@ test("drain_finishes_each_session_once", async () => {
   await scheduler.tick(now);
   await flush();
   assert.deepEqual(finished, ["failed-session"]);
+});
+
+test("occupy_blocks_meetings_until_the_job_ends", async () => {
+  let release: () => void = () => undefined;
+  const { scheduler, started } = harness();
+  const accepted = scheduler.occupy(
+    "sign-in",
+    () => new Promise<void>((resolve) => (release = resolve)),
+  );
+  assert.equal(accepted, true);
+  assert.equal(
+    scheduler.occupy("again", async () => undefined),
+    false,
+  );
+  assert.equal(scheduler.joinNow(meeting("x", "2026-12-04T10:00:00Z")), false);
+  await scheduler.tick(now);
+  assert.deepEqual(started, []);
+  release();
+  await flush();
+  assert.equal(scheduler.busy, false);
 });

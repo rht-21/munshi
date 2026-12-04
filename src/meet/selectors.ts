@@ -24,7 +24,7 @@ export const selectors = {
   },
   participantCountButton:
     'button[aria-label^="People"], button[aria-label^="Show everyone"]',
-  aloneTexts: ["You're the only one here", "No one else is here"],
+  // Only checked once the Leave call button is gone, so captions or chat quoting them cannot end a recording.
   endedTexts: [
     "You left the meeting",
     "The call has ended",
@@ -34,11 +34,13 @@ export const selectors = {
     "You've been removed from the meeting",
     "Someone has removed you from the meeting",
   ],
+  // A host refused the bot: final.
   deniedTexts: [
     "Someone in the call denied your request to join",
     "You can't join this call",
-    "No one responded to your request to join the call",
   ],
+  // Nobody answered yet: ask again until the lobby timeout.
+  noResponseTexts: ["No one responded to your request to join the call"],
 } as const;
 
 export type CaptionSelectors = (typeof selectors)["captions"];

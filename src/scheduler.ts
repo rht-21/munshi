@@ -101,22 +101,27 @@ export class Scheduler {
     }
   }
 
-  #start(m: Meeting): void {
+  /** Runs a job that needs the bot's browser; refused while a meeting or another job holds it. */
+  occupy(label: string, job: () => Promise<void>): boolean {
+    if (this.#busy) return false;
     this.#busy = true;
-    this.#deps
-      .startMeeting(m)
-      .then((recorded) => {
-        if (recorded) this.#queue.push(recorded);
-      })
+    job()
       .catch((err: unknown) => {
-        this.#deps.log("error", "Meeting run failed", {
-          key: m.key,
+        this.#deps.log("error", `${label} failed`, {
           error: err instanceof Error ? err.message : String(err),
         });
       })
       .finally(() => {
         this.#busy = false;
       });
+    return true;
+  }
+
+  #start(m: Meeting): void {
+    this.occupy(`Meeting ${m.key}`, async () => {
+      const recorded = await this.#deps.startMeeting(m);
+      if (recorded) this.#queue.push(recorded);
+    });
   }
 
   #drainInBackground(): void {
@@ -135,7 +140,9 @@ export class Scheduler {
 
   async #drain(): Promise<void> {
     const work = new Map<string, Session>();
-    for (const s of [...this.#queue.splice(0), ...this.#deps.retryable()]) {
+    // retryable() may throw; read it before taking the queue so queued sessions are not lost.
+    const retryable = this.#deps.retryable();
+    for (const s of [...this.#queue.splice(0), ...retryable]) {
       if (!work.has(s.id)) work.set(s.id, s);
     }
     for (const s of work.values()) await this.#deps.finish(s);

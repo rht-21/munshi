@@ -2,9 +2,12 @@ import { spawn } from "node:child_process";
 import type { Config } from "./config.ts";
 import type { Log } from "./log.ts";
 
-export type Recording = { stop(): Promise<void> };
+/** stop() resolves to null when ffmpeg finished cleanly, otherwise to what went wrong. */
+export type Recording = { stop(): Promise<string | null> };
 
 const STOP_GRACE_MS = 15_000;
+// Must match the Xvfb screen in docker/entrypoint.sh.
+const SCREEN = "1920x1080";
 
 function ffmpegArgs(
   outPath: string,
@@ -22,7 +25,7 @@ function ffmpegArgs(
     "-draw_mouse",
     "0",
     "-video_size",
-    `${video.width}x${video.height}`,
+    SCREEN,
     "-framerate",
     String(video.fps),
     "-i",
@@ -33,6 +36,9 @@ function ffmpegArgs(
     "pulse",
     "-i",
     "munshi.monitor",
+    // The whole screen is captured and scaled, so it does not matter how Chromium sizes its window.
+    "-vf",
+    `scale=${video.width}:${video.height}`,
     "-c:v",
     "libx264",
     "-preset",
@@ -67,24 +73,34 @@ export function startRecording(
     "data",
     (chunk) => (stderr = (stderr + String(chunk)).slice(-4000)),
   );
-  const exited = new Promise<number | null>((resolve) => {
-    child.on("error", (err) => {
-      log("error", "ffmpeg could not start", { error: err.message });
-      resolve(null);
+  // ffmpeg may already be gone when "q" is written; its exit code reports that, not an EPIPE crash.
+  child.stdin.on("error", () => undefined);
+  let stopping = false;
+  const failure = new Promise<string | null>((resolve) => {
+    child.on("error", (err) =>
+      resolve(`ffmpeg could not start: ${err.message}`),
+    );
+    child.on("close", (code, signal) => {
+      // ffmpeg exits 255 when stopped with "q" while an input is still live.
+      if (code === 0 || (stopping && code === 255)) resolve(null);
+      else
+        resolve(
+          `ffmpeg exited with ${signal ?? `code ${code}`}: ${stderr.trim().slice(-500)}`,
+        );
     });
-    child.on("close", (code) => resolve(code));
   });
-  void exited.then((code) => {
-    if (code !== 0)
-      log("error", "ffmpeg exited with an error", { code, stderr });
+  void failure.then((error) => {
+    if (error !== null) log("error", "Recording failed", { error });
   });
 
   return {
     async stop() {
-      if (child.exitCode === null && child.stdin.writable) child.stdin.end("q");
+      stopping = true;
+      if (child.exitCode === null) child.stdin.end("q");
       const timer = setTimeout(() => child.kill("SIGKILL"), STOP_GRACE_MS);
-      await exited;
+      const error = await failure;
       clearTimeout(timer);
+      return error;
     },
   };
 }

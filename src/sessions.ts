@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { z } from "zod";
+import type { Log } from "./log.ts";
 
 export type SessionStatus =
   | { state: "joining" }
@@ -25,6 +26,8 @@ export type Session = {
   startedAt: string;
   uploadAttempts: number;
   refineError: string | null;
+  /** Set when ffmpeg failed, so the recording may be missing or cut short. */
+  recordError: string | null;
   status: SessionStatus;
 };
 
@@ -41,6 +44,7 @@ const sessionSchema = z.object({
   startedAt: z.string(),
   uploadAttempts: z.number().int().nonnegative(),
   refineError: z.string().nullable(),
+  recordError: z.string().nullable().default(null),
   status: z.discriminatedUnion("state", [
     z.object({ state: z.literal("joining") }),
     z.object({ state: z.literal("recording") }),
@@ -59,8 +63,11 @@ const sessionSchema = z.object({
 export class SessionStore {
   readonly #root: string;
 
-  constructor(dataDir: string) {
+  readonly #log: Log;
+
+  constructor(dataDir: string, log: Log) {
     this.#root = join(dataDir, "sessions");
+    this.#log = log;
     mkdirSync(this.#root, { recursive: true });
   }
 
@@ -77,6 +84,7 @@ export class SessionStore {
       id,
       uploadAttempts: 0,
       refineError: null,
+      recordError: null,
       status: { state: "joining" },
     };
     this.save(session);
@@ -89,15 +97,29 @@ export class SessionStore {
     renameSync(`${path}.tmp`, path);
   }
 
+  #tryGet(id: string): Session | null {
+    try {
+      return this.get(id);
+    } catch (err) {
+      if (!(err instanceof SyntaxError || err instanceof z.ZodError)) throw err;
+      this.#log("error", "Skipping unreadable session", {
+        id,
+        error: err.message,
+      });
+      return null;
+    }
+  }
+
   get(id: string): Session | null {
     const path = join(this.dir(id), "session.json");
     if (!existsSync(path)) return null;
     return sessionSchema.parse(JSON.parse(readFileSync(path, "utf8")));
   }
 
+  /** Sessions newest first; an unreadable session.json is logged and left out rather than breaking every caller. */
   list(): Session[] {
     return readdirSync(this.#root)
-      .map((id) => this.get(id))
+      .map((id) => this.#tryGet(id))
       .filter((s): s is Session => s !== null)
       .sort((a, b) => b.startedAt.localeCompare(a.startedAt));
   }

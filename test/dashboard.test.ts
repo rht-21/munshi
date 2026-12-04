@@ -37,6 +37,7 @@ function fakeDeps(overrides: Partial<DashboardDeps> = {}) {
       return true;
     },
     toggleSkip: (key) => skipped.push(key),
+    openSignIn: () => "started",
     log: () => undefined,
     ...overrides,
   };
@@ -142,6 +143,7 @@ test("escapes_meeting_titles", async () => {
     startedAt: "2026-12-04T10:00:00.000Z",
     uploadAttempts: 0,
     refineError: null,
+    recordError: null,
     status: { state: "failed", step: "upload", error: "<b>bad</b>" },
   };
   const { deps } = fakeDeps({
@@ -220,4 +222,50 @@ test("skip_toggle_persists", () => {
 
 test("escape_html_escapes_quotes", () => {
   assert.equal(escapeHtml(`"'<>&`), "&quot;&#39;&lt;&gt;&amp;");
+});
+
+test("page_still_renders_when_calendar_fails", async () => {
+  const { deps } = fakeDeps({
+    upcoming: async () => {
+      throw new Error("HTTP 404");
+    },
+  });
+  await withDashboard(deps, async (base) => {
+    const res = await fetch(base, { headers: auth });
+    assert.equal(res.status, 200);
+    const page = await res.text();
+    assert.match(page, /Calendar unavailable/);
+    assert.match(page, /Join now/);
+  });
+});
+
+test("sign_in_opens_the_bot_browser", async () => {
+  let opened = 0;
+  const { deps } = fakeDeps({
+    openSignIn: () => {
+      opened++;
+      return "started";
+    },
+  });
+  await withDashboard(deps, async (base) => {
+    const res = await fetch(`${base}/signin`, {
+      method: "POST",
+      headers: form,
+      redirect: "manual",
+    });
+    assert.equal(res.status, 303);
+    assert.equal(opened, 1);
+  });
+});
+
+test("sign_in_reports_busy", async () => {
+  const { deps } = fakeDeps({ openSignIn: () => "busy" });
+  await withDashboard(deps, async (base) => {
+    const res = await fetch(`${base}/signin`, {
+      method: "POST",
+      headers: form,
+      redirect: "manual",
+    });
+    assert.equal(res.headers.get("location"), "/?notice=busy");
+  });
 });
