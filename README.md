@@ -134,8 +134,8 @@ its own Google account.
 
 1. Create a free Gmail account for the bot. Its **name is what people see in the meeting**,
    so call it something like "Munshi Notetaker" or "Asha's Notetaker".
-   Don't use your own account: the bot would appear as a second you, and Meet does not play
-   your own voice to your other device, so your speech would not be recorded.
+   Don't use your own account: the bot would appear in the meeting as a second you, and nobody
+   could tell it is a recorder.
 2. On the dashboard press **Open Google sign-in**, then **Open the bot's browser**
    (VNC password: the first 8 characters of `DASHBOARD_PASSWORD`).
 3. Sign in to the bot's account **by hand** and close the browser window. Munshi never types
@@ -192,7 +192,6 @@ then open `http://<vm-name>:8080`.
 | ------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------ |
 | "You can't join this video call"                 | The bot is not signed in, or Google signed it out. Repeat [step 5](#5-give-the-bot-a-google-account-once).         |
 | Bot waits in the lobby, then gives up            | Someone has to admit it within 10 minutes. Workspace meetings must allow external participants.                    |
-| Recording has no meeting audio                   | The bot is signed in as one of the speakers. Give it its own account.                                              |
 | Bot joins but leaves at once, or misses captions | Meet changed its page. Watch the bot's browser and update [`src/meet/selectors.ts`](src/meet/selectors.ts).        |
 | Upload failed                                    | `docker compose run --rm --entrypoint rclone munshi lsd <remote>:` should list your folders. Then press **Retry**. |
 | Transcript failed                                | The recording and raw captions are uploaded anyway. Fix the LLM settings and press **Retry**.                      |
