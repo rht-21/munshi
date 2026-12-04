@@ -1,0 +1,29 @@
+{
+  "name": "munshi",
+  "version": "0.1.0",
+  "description": "Munshi - Notetaker: a self-hosted Google Meet recorder bot",
+  "license": "MIT",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "start": "node src/main.ts",
+    "test": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "format": "prettier --write .",
+    "check": "prettier --check . && tsc --noEmit && npm test"
+  },
+  "dependencies": {
+    "node-ical": "^0.27.7",
+    "playwright": "^1.65.2",
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^24.19.4",
+    "prettier": "^3.10.2",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,42 @@
+# Munshi - Notetaker settings. Copy to config.yaml and edit.
+# Secrets (API key, dashboard password, calendar URL) go in .env, not here.
+
+# Your name: the bot joins as "Munshi (notetaker for <name>)".
+name: Your Name
+# botName: Custom bot display name   # optional, overrides the default above
+
+# The email of the Google Calendar you connect. Munshi joins only meetings you
+# organised or accepted with this address.
+email: you@example.com
+
+# Meet caption language, as shown in Meet's caption settings.
+captionLanguage: English
+
+upload:
+  # rclone remote name, created with: docker compose exec munshi rclone config
+  remote: gdrive
+  # Folder on that remote. Each meeting gets a subfolder.
+  folder: Munshi
+
+llm:
+  # One of: openai, gemini, claude, groq, openrouter, ollama, lmstudio, custom, cli
+  provider: groq
+  model: llama-3.3-70b-versatile
+  # provider: custom needs   baseUrl: https://your-openai-compatible-server/v1
+  # provider: cli needs      command: [claude, -p]   (or [gemini, -p]); no model
+  # maxChunkChars: 24000     # lower it for local models with small context
+
+# dashboard:
+#   port: 8080
+
+# timing:                    # all in minutes
+#   joinLeadMinutes: 1
+#   lobbyTimeoutMinutes: 10
+#   aloneTimeoutMinutes: 2
+#   maxDurationMinutes: 180
+#   pollIntervalMinutes: 1
+
+# video:
+#   width: 1280
+#   height: 720
+#   fps: 15
