@@ -225,14 +225,40 @@ async function enableCaptions(page: Page, o: MeetingOptions): Promise<void> {
   }
 }
 
-async function participantCount(page: Page): Promise<number | null> {
-  const label = await page
-    .locator(selectors.participantCountButton)
-    .first()
-    .textContent({ timeout: 1_000 })
-    .catch(() => null);
-  const digits = label?.match(/\d+/)?.[0];
-  return digits === undefined ? null : Number(digits);
+/** Runs in the page: the first number found on an element whose aria-label matches the pattern. */
+function readParticipantCount(pattern: string): {
+  count: number | null;
+  labels: string[];
+} {
+  const re = new RegExp(pattern, "i");
+  const labels: string[] = [];
+  for (const el of document.querySelectorAll("[aria-label]")) {
+    const label = el.getAttribute("aria-label") ?? "";
+    if (!re.test(label)) continue;
+    labels.push(label);
+    const digits = `${label} ${el.textContent ?? ""}`.match(/\d+/)?.[0];
+    if (digits !== undefined) return { count: Number(digits), labels };
+  }
+  return { count: null, labels };
+}
+
+async function participantCount(
+  page: Page,
+  log: Log,
+  warned: { done: boolean },
+): Promise<number | null> {
+  const { count, labels } = await page
+    .evaluate(readParticipantCount, selectors.participantLabel)
+    .catch(() => ({ count: null, labels: [] }));
+  if (count === null && !warned.done) {
+    warned.done = true;
+    log(
+      "warn",
+      "Cannot read the participant count, so the bot will not notice being alone; update participantLabel in selectors.ts",
+      { labels: labels.slice(0, 20) },
+    );
+  }
+  return count;
 }
 
 async function endedReason(
@@ -243,11 +269,16 @@ async function endedReason(
   return null;
 }
 
-async function watchUntilEnd(page: Page, timing: Timing): Promise<BotOutcome> {
+async function watchUntilEnd(
+  page: Page,
+  timing: Timing,
+  log: Log,
+): Promise<BotOutcome> {
   const admittedAt = Date.now();
   let outOfCallSince: number | null = null;
   let aloneSince: number | null = null;
   let seenOthers = false;
+  const warned = { done: false };
   while (Date.now() - admittedAt < timing.maxDurationMs) {
     if (page.isClosed()) return { kind: "ended", reason: "meeting-ended" };
     if (!(await visibleNow(page.locator(selectors.inCall).first()))) {
@@ -258,7 +289,7 @@ async function watchUntilEnd(page: Page, timing: Timing): Promise<BotOutcome> {
         return { kind: "ended", reason: "meeting-ended" };
     } else {
       outOfCallSince = null;
-      const count = await participantCount(page);
+      const count = await participantCount(page, log, warned);
       if (count !== null && count > 1) seenOthers = true;
       // Before anyone else has joined, wait as long as the lobby timeout rather than the alone timeout.
       const limit = seenOthers ? timing.aloneTimeoutMs : timing.lobbyTimeoutMs;
@@ -290,7 +321,7 @@ export async function runMeeting(o: MeetingOptions): Promise<BotOutcome> {
       return { kind: "not-admitted" };
     o.onAdmitted();
     await enableCaptions(page, o);
-    const outcome = await watchUntilEnd(page, o.timing);
+    const outcome = await watchUntilEnd(page, o.timing, o.log);
     const leave = page.locator(selectors.leaveButton).first();
     if (await visibleNow(leave)) await leave.click().catch(() => undefined); // best effort: closing the browser leaves anyway
     return outcome;

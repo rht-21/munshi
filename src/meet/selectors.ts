@@ -24,8 +24,8 @@ export const selectors = {
     speaker: ".NWpY1d",
     text: ".ygicle",
   },
-  participantCountButton:
-    'button[aria-label^="People"], button[aria-label^="Show everyone"]',
+  // Any element whose aria-label matches and carries a number is read as the participant count.
+  participantLabel: "participant|people|everyone",
   // Only checked once the Leave call button is gone, so captions or chat quoting them cannot end a recording.
   endedTexts: [
     "You left the meeting",
