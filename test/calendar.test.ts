@@ -252,3 +252,37 @@ test("skips_all_day_events", () => {
   );
   assert.deepEqual(meetingsBetween(text, from, to, ME), []);
 });
+
+test("joins_own_event_without_organizer_or_attendees", () => {
+  const text = ics(
+    vevent([
+      "UID:solo",
+      "SUMMARY:Focus call",
+      "DTSTART:20261204T100000Z",
+      "DTEND:20261204T110000Z",
+      `LOCATION:${LINK}`,
+    ]),
+  );
+  assert.deepEqual(
+    meetingsBetween(text, from, to, ME).map((m) => m.title),
+    ["Focus call"],
+  );
+});
+
+test("joins_single_occurrence_invite_without_its_series", () => {
+  const text = ics(
+    vevent([
+      "UID:series",
+      "RECURRENCE-ID:20261210T100000Z",
+      "SUMMARY:One-off from series",
+      "DTSTART:20261210T100000Z",
+      "DTEND:20261210T110000Z",
+      `LOCATION:${LINK}`,
+      accepted,
+    ]),
+  );
+  assert.deepEqual(
+    meetingsBetween(text, from, to, ME).map((m) => [m.title, m.key]),
+    [["One-off from series", "series@2026-12-10T10:00:00.000Z"]],
+  );
+});

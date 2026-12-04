@@ -41,6 +41,15 @@ export async function uploadSession(
   return dest;
 }
 
+// Folder names are limited to 255 bytes on most filesystems; non-Latin titles use 3 bytes per character.
+const MAX_TITLE_BYTES = 180;
+
+function truncateBytes(text: string, maxBytes: number): string {
+  const chars = [...text];
+  while (Buffer.byteLength(chars.join(""), "utf8") > maxBytes) chars.pop();
+  return chars.join("");
+}
+
 export function sessionFolderName(
   start: Date,
   title: string,
@@ -59,10 +68,10 @@ export function sessionFolderName(
       .formatToParts(start)
       .map((p) => [p.type, p.value]),
   );
-  const safeTitle =
-    title
-      .replace(/[/\\:*?"<>|]/g, " ")
-      .replace(/\s+/g, " ")
-      .trim() || "Meeting";
+  const cleaned = title
+    .replace(/[/\\:*?"<>|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  const safeTitle = truncateBytes(cleaned, MAX_TITLE_BYTES).trim() || "Meeting";
   return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}-${parts.minute} ${safeTitle}`;
 }

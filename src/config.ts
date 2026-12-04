@@ -31,6 +31,7 @@ export type Config = {
   dashboard: { port: number; password: string };
   timing: Timing;
   video: { width: number; height: number; fps: number };
+  timeZone: string;
 };
 
 const PRESETS = {
@@ -105,17 +106,36 @@ const fileSchema = z.object({
   video: z
     .object({
       // The container's virtual screen is 1920x1080; recordings are cropped from its top-left.
-      width: z.number().int().positive().max(1920).default(1280),
-      height: z.number().int().positive().max(1080).default(720),
+      width: z.number().int().positive().max(1920).multipleOf(2).default(1280),
+      height: z.number().int().positive().max(1080).multipleOf(2).default(720),
       fps: z.number().int().positive().default(15),
     })
     .default({ width: 1280, height: 720, fps: 15 }),
 });
 
+// .env.example ships keys with empty values; Compose passes those as "", meaning unset.
+const blankAsUnset = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((v) => (v === "" ? undefined : v), schema.optional());
+
+function isTimeZone(tz: string): boolean {
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: tz });
+    return true;
+  } catch (err) {
+    if (err instanceof RangeError) return false;
+    throw err;
+  }
+}
+
 const envSchema = z.object({
   DASHBOARD_PASSWORD: z.string().min(1, "DASHBOARD_PASSWORD must be set"),
-  LLM_API_KEY: z.string().min(1).optional(),
-  CALENDAR_ICS_URL: z.url().optional(),
+  LLM_API_KEY: blankAsUnset(z.string()),
+  CALENDAR_ICS_URL: blankAsUnset(z.url()),
+  TZ: blankAsUnset(
+    z
+      .string()
+      .refine(isTimeZone, "TZ must be an IANA time zone such as Asia/Kolkata"),
+  ),
 });
 
 export class ConfigError extends Error {}
@@ -192,6 +212,7 @@ export function parseConfig(
       pollIntervalMs: file.timing.pollIntervalMinutes * minute,
     },
     video: file.video,
+    timeZone: secrets.TZ ?? "UTC",
   };
 }
 

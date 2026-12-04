@@ -89,3 +89,14 @@ test("run_command_reports_missing_binary", async () => {
   assert.notEqual(result.code, 0);
   assert.match(result.stderr, /ENOENT/);
 });
+
+test("caps_long_titles_to_a_safe_folder_name", () => {
+  const start = new Date("2026-12-04T10:00:00Z");
+  const name = sessionFolderName(start, "साप्ताहिक बैठक ".repeat(20), "UTC");
+  assert.ok(
+    Buffer.byteLength(name, "utf8") <= 200,
+    `${Buffer.byteLength(name)} bytes`,
+  );
+  assert.ok(name.startsWith("2026-12-04 10-00 साप्ताहिक"));
+  assert.equal(name, name.trim());
+});

@@ -46,6 +46,9 @@ function attendees(event: VEvent): Attendee[] {
 }
 
 function isMine(event: VEvent, email: string): boolean {
+  // Events created without guests carry neither field; they can only be the calendar owner's.
+  if (event.organizer === undefined && event.attendee === undefined)
+    return true;
   if (emailOf(event.organizer) === email) return true;
   return attendees(event).some(
     (a) =>
@@ -64,8 +67,15 @@ export function meetingsBetween(
 ): Meeting[] {
   const me = email.toLowerCase();
   const meetings: Meeting[] = [];
-  for (const component of Object.values(ical.sync.parseICS(icsText))) {
-    if (component?.type !== "VEVENT" || component.recurrenceid) continue;
+  const events = Object.values(ical.sync.parseICS(icsText)).filter(
+    (c): c is VEvent => c?.type === "VEVENT",
+  );
+  const seriesUids = new Set(
+    events.filter((e) => !e.recurrenceid).map((e) => e.uid),
+  );
+  for (const component of events) {
+    // An override is expanded with its series; one without a series (an invite to a single occurrence) stands alone.
+    if (component.recurrenceid && seriesUids.has(component.uid)) continue;
     const instances = ical.expandRecurringEvent(component, {
       from,
       to,

@@ -115,3 +115,45 @@ test("rejects_video_larger_than_the_virtual_screen", () => {
     /video\.width/,
   );
 });
+
+test("treats_empty_env_values_as_unset", () => {
+  const cfg = parseConfig(`${base}llm:\n  provider: ollama\n  model: m\n`, {
+    DASHBOARD_PASSWORD: "pw",
+    LLM_API_KEY: "",
+    CALENDAR_ICS_URL: "",
+    TZ: "",
+  });
+  assert.equal(cfg.calendarIcsUrl, null);
+  assert.equal(cfg.llm.kind === "http" && cfg.llm.apiKey, null);
+  assert.equal(cfg.timeZone, "UTC");
+});
+
+test("reads_time_zone_from_env", () => {
+  const cfg = parseConfig(`${base}llm:\n  provider: ollama\n  model: m\n`, {
+    DASHBOARD_PASSWORD: "pw",
+    TZ: "Asia/Kolkata",
+  });
+  assert.equal(cfg.timeZone, "Asia/Kolkata");
+});
+
+test("rejects_unknown_time_zone", () => {
+  assert.throws(
+    () =>
+      parseConfig(`${base}llm:\n  provider: ollama\n  model: m\n`, {
+        DASHBOARD_PASSWORD: "pw",
+        TZ: "Mars/Olympus",
+      }),
+    /TZ/,
+  );
+});
+
+test("rejects_odd_video_dimensions", () => {
+  assert.throws(
+    () =>
+      parseConfig(
+        `${base}llm:\n  provider: ollama\n  model: m\nvideo:\n  width: 1281\n  height: 721\n`,
+        { DASHBOARD_PASSWORD: "pw" },
+      ),
+    /video\.width/,
+  );
+});
